@@ -369,7 +369,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                     <>
                       <span className="font-mono text-[22px] leading-none font-semibold tracking-tight tabular-nums">{formatTime(timeMs)}</span>
                       {snap && snap.timeMs <= 0 && (
-                        <span className="text-[10px] leading-none whitespace-nowrap text-white/45">迈出第一步后计时</span>
+                        <span className="text-[10px] leading-none whitespace-nowrap text-white/45">走一步开始</span>
                       )}
                     </>
                   ) : (
@@ -456,7 +456,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
         </div>
 
         {/* 右上：暂停 + 小地图 */}
-        <div className="flex shrink-0 flex-col items-end gap-2">
+        <div className="flex shrink-0 flex-col items-end gap-3">
           <div className="pointer-events-auto flex items-center gap-2">
             {online && (
               <div className="glass-strong hidden items-center gap-1.5 rounded-2xl border border-white/10 px-3 py-2 text-[11px] text-white/70 sm:flex">
@@ -478,7 +478,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               <div
                 className={cn(
                   'relative overflow-hidden border border-white/15 bg-black/40 shadow-2xl backdrop-blur-md',
-                  miniMode === 'compass' ? 'size-28 rounded-full sm:size-36 lg:size-40' : 'size-32 rounded-2xl sm:size-40 lg:size-44',
+                  miniMode === 'compass' ? 'size-24 rounded-full sm:size-36 lg:size-40' : 'size-28 rounded-2xl sm:size-40 lg:size-44',
                 )}
               >
                 <GameMinimap
@@ -491,7 +491,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               </div>
               <div
                 className={cn(
-                  'glass pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full border border-white/10 px-2 py-0.5 text-[9px] leading-3 tracking-wide whitespace-nowrap text-white/60',
+                  'glass pointer-events-none absolute left-1/2 hidden -translate-x-1/2 rounded-full border border-white/10 px-2 py-0.5 text-[9px] leading-3 tracking-wide whitespace-nowrap text-white/60 sm:block',
                   miniMode === 'compass' ? '-bottom-2' : 'bottom-1.5',
                 )}
               >
@@ -544,28 +544,28 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       <div className="pointer-events-none absolute right-3 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-10 flex flex-col items-end gap-2 sm:right-5 sm:bottom-5">
         {features.sixDof && (
           <div className="flex items-center gap-2">
-            <RollButton label="向左翻滚 (Z)" onHold={(v) => engineRef.current?.setRollInput(v ? -1 : 0)}>
+            <RollButton label="向左翻滚 (Z)" short="左倾" onHold={(v) => engineRef.current?.setRollInput(v ? -1 : 0)}>
               <RotateCcw className="size-5" />
             </RollButton>
-            <RollButton label="向右翻滚 (C)" onHold={(v) => engineRef.current?.setRollInput(v ? 1 : 0)}>
+            <RollButton label="向右翻滚 (C)" short="右倾" onHold={(v) => engineRef.current?.setRollInput(v ? 1 : 0)}>
               <RotateCw className="size-5" />
             </RollButton>
           </div>
         )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {features.overlap && (
-            <RoundBtn label="共鸣 · 切换相位 (R)" onClick={() => engineRef.current?.cycleResonate()}>
+            <RoundBtn label="共鸣 · 切换相位 (R)" short="共鸣" onClick={() => engineRef.current?.cycleResonate()}>
               <Sparkles className="size-5" />
             </RoundBtn>
           )}
           {cfg.waypointsEnabled && cfg.waypointTeleportEnabled && snap?.nearWaypoint && (
-            <RoundBtn label={`路标传送 · 从「${snap.nearWaypoint.symbol}」出发 (T)`} active onClick={() => openWaypointPicker()} badge="T">
+            <RoundBtn label={`路标传送 · 从「${snap.nearWaypoint.symbol}」出发 (T)`} short="传送" active onClick={() => openWaypointPicker()} badge="T">
               <MapPin className="size-5" />
             </RoundBtn>
           )}
           {cfg.waypointsEnabled && (
             <RoundBtn
-              label={`墙面路标 (Q)${snap?.aimedWall ? ' · 已对准可标记墙面' : ''}`}
+              label={`墙面路标 (Q)${snap?.aimedWall ? ' · 已对准可标记墙面' : ''}`} short="标记"
               active={!!snap?.aimedWall}
               onClick={() => setMarkOpen(true)}
               badge={snap && snap.marksCount > 0 ? String(snap.marksCount) : undefined}
@@ -574,7 +574,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
             </RoundBtn>
           )}
           {cfg.sprintMultiplier > 1 && (
-            <RoundBtn label={`疾跑 ×${cfg.sprintMultiplier}`} active={sprint} onClick={toggleSprint}>
+            <RoundBtn label={`疾跑 ×${cfg.sprintMultiplier}`} short="疾跑" active={sprint} onClick={toggleSprint}>
               <Zap className="size-5" />
             </RoundBtn>
           )}
@@ -994,9 +994,11 @@ function StatTile({ label, value }: { label: string; value: React.ReactNode }) {
   )
 }
 
-function RoundBtn({ children, label, onClick, active, badge, disabled }: {
+function RoundBtn({ children, label, short, onClick, active, badge, disabled }: {
   children: React.ReactNode
   label: string
+  /** 触屏没有 tooltip，按钮上直接给一个短标签 */
+  short?: string
   onClick?: () => void
   active?: boolean
   badge?: React.ReactNode
@@ -1010,11 +1012,12 @@ function RoundBtn({ children, label, onClick, active, badge, disabled }: {
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'pointer-events-auto relative grid size-12 touch-none place-items-center rounded-2xl border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
-        active ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80 hover:bg-white/10',
+        'pointer-events-auto relative flex size-14 touch-none flex-col items-center justify-center gap-0.5 rounded-2xl border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
+        active ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80',
       )}
     >
       {children}
+      {short && <span className="text-[10px] leading-none opacity-75">{short}</span>}
       {badge !== undefined && (
         <span className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full border border-black/40 bg-amber-300 px-1 font-mono text-[10px] leading-none font-bold text-black">
           {badge}
@@ -1024,8 +1027,9 @@ function RoundBtn({ children, label, onClick, active, badge, disabled }: {
   )
 }
 
-function RollButton({ label, children, onHold }: {
+function RollButton({ label, short, children, onHold }: {
   label: string
+  short?: string
   children: React.ReactNode
   onHold: (down: boolean) => void
 }) {
@@ -1048,11 +1052,12 @@ function RollButton({ label, children, onHold }: {
       onPointerCancel={() => set(false)}
       onLostPointerCapture={() => { if (down) set(false) }}
       className={cn(
-        'pointer-events-auto grid size-12 touch-none place-items-center rounded-2xl border shadow-lg backdrop-blur-md transition active:scale-95',
-        down ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80 hover:bg-white/10',
+        'pointer-events-auto flex size-14 touch-none flex-col items-center justify-center gap-0.5 rounded-2xl border shadow-lg backdrop-blur-md transition active:scale-95',
+        down ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80',
       )}
     >
       {children}
+      {short && <span className="text-[10px] leading-none opacity-75">{short}</span>}
     </button>
   )
 }
