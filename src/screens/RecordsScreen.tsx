@@ -172,34 +172,33 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
   return (
     <PageShell
       title="历史记录"
-      subtitle="一异即分：配置只要有任意一项不同（包括仅视觉的改动），就会进入不同的记录组"
+      subtitle="按配置指纹分组"
       onBack={pop}
       wide
       actions={
-        <Button variant="outline" size="sm" onClick={() => push({ name: 'play' })}>
+        <Button variant="outline" size="sm" className="h-11 sm:h-7" onClick={() => push({ name: 'play' })}>
           <Play className="size-3.5" />去走一局
         </Button>
       }
     >
-      {/* 总览 */}
-      <div className="mb-5 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+      {/* 总览：有记录才有意义，空态先给行动 */}
+      {timedRuns.length > 0 && (<div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {[
           { icon: <History className="size-4" />, label: '计时记录', value: `${overall.total} 局`, hint: `${overall.configs} 个配置组` },
           { icon: <Timer className="size-4" />, label: '全局最快', value: overall.fastest !== null ? formatTime(overall.fastest) : '—', hint: '任意玩法 · 任意配置' },
           { icon: <Trophy className="size-4" />, label: '全局最高分', value: overall.highest !== null ? overall.highest.toLocaleString() : '—', hint: '仅竞赛模式' },
           { icon: <Activity className="size-4" />, label: '已归档配置', value: String(overall.configs), hint: timedRuns.length ? `最近 ${formatDate(timedRuns[0]?.playedAt ?? Date.now())}` : '尚无记录' },
         ].map((c) => (
-          <div key={c.label} className="rounded-xl border bg-card/65 p-3.5">
-            <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">{c.icon}{c.label}</div>
-            <div className="mt-1.5 text-[19px] leading-tight font-semibold tracking-tight tabular">{c.value}</div>
-            <div className="mt-1 text-[10.5px] text-muted-foreground/70">{c.hint}</div>
+          <div key={c.label} className="min-w-0 rounded-xl border bg-card/65 px-2.5 py-2.5">
+            <div className="truncate text-[10.5px] text-muted-foreground">{c.label}</div>
+            <div className="mt-1 truncate text-[17px] leading-tight font-semibold tabular">{c.value}</div>
           </div>
         ))}
-      </div>
+      </div>)}
 
       {/* 筛选 */}
-      <div className="mb-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex w-fit rounded-lg bg-muted p-0.5">
+      {timedRuns.length > 0 && (<div className="mb-4 flex items-center gap-2">
+        <div className="scrollbar-none inline-flex min-w-0 items-center overflow-x-auto rounded-lg bg-muted p-0.5">
           {([
             { id: 'all', label: '全部', icon: <Layers className="size-3.5" /> },
             { id: 'time', label: '竞速', icon: <Timer className="size-3.5" /> },
@@ -207,7 +206,7 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
           ] as const).map((t) => (
             <button
               key={t.id} type="button" onClick={() => setSessionFilter(t.id)}
-              className={cn('inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors', sessionFilter === t.id ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}
+              className={cn('inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium transition-colors', sessionFilter === t.id ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground')}
             >
               {t.icon}{t.label}
             </button>
@@ -217,7 +216,7 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
           <span className="text-[11px] text-muted-foreground">玩法</span>
           <Select value={modeFilter} onValueChange={(v) => setModeFilter(v as 'all' | ModeId)} options={modeOptions} className="w-[132px]" />
         </div>
-      </div>
+      </div>)}
 
       {groups.length === 0 ? (
         <EmptyState
@@ -226,7 +225,7 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
           description={timedRuns.length === 0
             ? '娱乐模式不计时也不计分。选择「竞速模式」或「竞赛模式」走完一局，成绩就会按配置指纹自动归档到这里。'
             : '换一个对局模式或玩法筛选看看。'}
-          action={<Button onClick={() => push({ name: 'play' })}><Play className="size-4" />进入世界</Button>}
+          action={<Button className="h-11 px-5" onClick={() => push({ name: 'play' })}><Play className="size-4" />去走一局</Button>}
         />
       ) : (
         <>
