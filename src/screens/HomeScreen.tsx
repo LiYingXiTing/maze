@@ -1,7 +1,7 @@
 import * as React from 'react'
 import {
   ArrowRight, Check, ChevronRight, History, Layers, Library, Play,
-  RotateCcw, RotateCw, Settings2, Wifi, WifiOff, ZoomIn,
+  Settings2, Wifi, WifiOff,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { useNet } from '@/lib/net'
@@ -11,48 +11,8 @@ import { pluginFingerprint } from '@/lib/plugins'
 import { MazeBackdrop } from '@/components/Backdrop'
 import { ModeBadge } from '@/components/bits'
 import { Button } from '@/components/ui/button'
-import { Slider } from '@/components/ui/slider'
 import { Sheet } from '@/components/ui/overlay'
 import { WorldGlyph } from '@/components/icons'
-
-function SceneControls() {
-  const { ui, updateUi } = useApp()
-  const zoomSteps = [0.85, 0.95, 1, 1.12, 1.26, 1.42]
-  const cycleZoom = () => {
-    const i = zoomSteps.findIndex((z) => Math.abs(z - ui.backgroundZoom) < 0.02)
-    updateUi({ backgroundZoom: zoomSteps[(i + 1 + zoomSteps.length) % zoomSteps.length] })
-  }
-  return (
-    <div className="flex items-center gap-1">
-      <span className="cap mr-1 hidden xl:inline">场景</span>
-      <div className="w-[84px]">
-        <Slider
-          value={ui.backgroundSpeed}
-          min={0} max={100} step={1}
-          onValueChange={(v) => updateUi({ backgroundSpeed: v })}
-          aria-label="背景旋转速度"
-        />
-      </div>
-      <button
-        type="button"
-        onClick={() => updateUi({ backgroundDirection: ui.backgroundDirection === 1 ? -1 : 1 })}
-        aria-label="切换旋转方向"
-        className="press grid size-9 place-items-center rounded-[3px] text-muted-foreground active:bg-accent"
-      >
-        {ui.backgroundDirection === 1 ? <RotateCw className="size-4" /> : <RotateCcw className="size-4" />}
-      </button>
-      <button
-        type="button"
-        onClick={cycleZoom}
-        aria-label="切换背景视野"
-        className="press mono grid h-9 min-w-10 place-items-center rounded-[3px] px-1 text-[11px] text-muted-foreground active:bg-accent"
-      >
-        <ZoomIn className="mb-0.5 size-3.5" />
-        {Math.round(ui.backgroundZoom * 100)}
-      </button>
-    </div>
-  )
-}
 
 export function HomeScreen() {
   const app = useApp()
@@ -92,7 +52,8 @@ export function HomeScreen() {
         zoom={app.ui.backgroundZoom}
       />
       {/* 左侧压暗：文字与迷宫拉开，右边留出瞭望的空档 */}
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(100deg,#06070a_0%,#06070a_38%,rgba(6,7,10,0.72)_58%,rgba(6,7,10,0.25)_100%)] wide:bg-[linear-gradient(100deg,#06070a_0%,#06070a_34%,rgba(6,7,10,0.55)_62%,rgba(6,7,10,0.12)_100%)]" />
+      {/* 只在文字一侧铺一层薄雾，右下留给迷宫本身 */}
+      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_top,rgba(6,7,10,0.78)_0%,rgba(6,7,10,0.5)_30%,rgba(6,7,10,0.12)_52%,rgba(6,7,10,0)_70%)] wide:bg-[linear-gradient(100deg,rgba(6,7,10,0.45)_0%,rgba(6,7,10,0.18)_40%,rgba(6,7,10,0)_64%)]" />
 
       <div className="relative z-10 flex h-dvh flex-col">
         {/* 顶栏：一枚砖块、一行状态，没有胶囊 */}
@@ -127,7 +88,8 @@ export function HomeScreen() {
 
         <main className="flex min-h-0 flex-1 flex-col wide:flex-row">
           {/* 左：当前世界与唯一的主操作 */}
-          <section className="flex min-h-0 flex-1 flex-col justify-end px-4 pb-5 wide:justify-center wide:px-8 wide:pb-0">
+          <section className="relative isolate flex min-h-0 flex-1 flex-col justify-end px-4 pb-5 wide:justify-center wide:px-8 wide:pb-0">
+            <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(125%_70%_at_0%_96%,rgba(6,7,10,0.88),rgba(6,7,10,0.38)_56%,rgba(6,7,10,0)_80%)] wide:bg-[radial-gradient(92%_88%_at_-6%_50%,rgba(6,7,10,0.86),rgba(6,7,10,0.45)_52%,rgba(6,7,10,0)_78%)]" />
             <div className="animate-fade-up flex items-center gap-2.5">
               <span className="h-px w-6 bg-[var(--ember)]" />
               <span className="mono text-[10px] tracking-[0.2em] text-[var(--ember)] uppercase">
@@ -218,9 +180,6 @@ export function HomeScreen() {
                 <ChevronRight className="size-4 shrink-0 text-foreground/20" />
               </button>
             ))}
-            <div className="col-span-2 flex items-center justify-between gap-2 border-t border-foreground/10 bg-[#08090c]/92 px-3 py-1.5 wide:col-span-1 wide:bg-[#08090c]/85 wide:backdrop-blur-md">
-              <SceneControls />
-            </div>
           </nav>
         </main>
       </div>
