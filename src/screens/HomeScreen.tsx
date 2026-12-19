@@ -1,7 +1,7 @@
 import * as React from 'react'
 import {
-  ArrowRight, ArrowUpRight, Check, ChevronDown, Clock3, Edit3, History, Layers, Minus, Pause, Play, Plus,
-  RotateCcw, RotateCw, Settings2, SlidersHorizontal, Trophy, Users, Wifi, WifiOff, ZoomIn, Library, Sparkles,
+  ArrowRight, Check, ChevronDown, Edit3, History, Layers, Play, Plus,
+  RotateCcw, RotateCw, Settings2, SlidersHorizontal, Trophy, Users, WifiOff, ZoomIn, Library,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { useNet } from '@/lib/net'
@@ -11,7 +11,6 @@ import { pluginFingerprint } from '@/lib/plugins'
 import { MazeBackdrop } from '@/components/Backdrop'
 import { ModeBadge, WorldIconTile } from '@/components/bits'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Slider } from '@/components/ui/slider'
 import { Sheet } from '@/components/ui/overlay'
 
@@ -22,10 +21,10 @@ function BackgroundControls({ ui, updateUi, className }: { ui: ReturnType<typeof
     updateUi({ backgroundZoom: zoomSteps[(i + 1 + zoomSteps.length) % zoomSteps.length] })
   }
   return (
-    <div className={cn('glass flex items-center gap-2 rounded-2xl border border-white/10 px-3 py-2 text-white/80 shadow-xl sm:rounded-full', className)}>
+    <div className={cn('glass flex items-center gap-2 rounded-full border border-white/10 px-3 py-1.5 text-white/80 shadow-xl', className)}>
       <div className="flex items-center gap-2">
         <RotateCw className="size-3.5 shrink-0 text-white/45" />
-        <span className="hidden text-[11px] whitespace-nowrap text-white/50 sm:inline">背景转速</span>
+        <span className="text-[11px] whitespace-nowrap text-white/50">背景转速</span>
         <div className="w-[86px]">
           <Slider
             value={ui.backgroundSpeed}
@@ -41,7 +40,7 @@ function BackgroundControls({ ui, updateUi, className }: { ui: ReturnType<typeof
       <button
         type="button"
         onClick={() => updateUi({ backgroundDirection: ui.backgroundDirection === 1 ? -1 : 1 })}
-        className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+        className="tap inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
         title="切换旋转方向"
       >
         {ui.backgroundDirection === 1 ? <RotateCw className="size-3.5" /> : <RotateCcw className="size-3.5" />}
@@ -50,20 +49,11 @@ function BackgroundControls({ ui, updateUi, className }: { ui: ReturnType<typeof
       <button
         type="button"
         onClick={cycleZoom}
-        className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
+        className="tap inline-flex h-7 items-center gap-1 rounded-full px-2 text-[11px] text-white/70 transition-colors hover:bg-white/10 hover:text-white"
         title="切换背景缩放"
       >
         <ZoomIn className="size-3.5" />
         {Math.round(ui.backgroundZoom * 100)}%
-      </button>
-      <button
-        type="button"
-        onClick={() => updateUi({ backgroundPaused: !ui.backgroundPaused })}
-        className="inline-flex size-7 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white"
-        aria-label={ui.backgroundPaused ? '继续旋转' : '暂停旋转'}
-        title={ui.backgroundPaused ? '继续旋转' : '暂停旋转'}
-      >
-        {ui.backgroundPaused ? <Play className="size-3.5 fill-current" /> : <Pause className="size-3.5" />}
       </button>
     </div>
   )
@@ -72,7 +62,7 @@ function BackgroundControls({ ui, updateUi, className }: { ui: ReturnType<typeof
 export function HomeScreen() {
   const app = useApp()
   const net = useNet()
-  const { currentWorld, resolvedCurrent, worlds, runs, ui, updateUi, setCurrentWorldId, push, startGame } = app
+  const { currentWorld, resolvedCurrent, worlds, runs, ui, updateUi, setCurrentWorldId, push } = app
   const [pickerOpen, setPickerOpen] = React.useState(false)
   const mode = MODES[currentWorld.mode]
 
@@ -91,7 +81,10 @@ export function HomeScreen() {
 
   const stats = React.useMemo(() => summaryStats(currentWorld.mode, resolvedCurrent), [currentWorld.mode, resolvedCurrent])
   const primaryStats = stats.slice(0, 4)
-  const extraStats = stats.slice(4, 7)
+
+  const netLabel = net.room
+    ? `房间 ${net.room.code} · ${net.room.players.length} 人`
+    : net.connected ? '联机在线' : '局域网联机'
 
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-[#08090c] text-white">
@@ -106,9 +99,9 @@ export function HomeScreen() {
       />
 
       <div className="relative z-10 flex h-dvh flex-col">
-        {/* 顶栏 */}
-        <header className="safe-top flex h-14 shrink-0 items-center justify-between gap-3 px-4 sm:px-6 lg:h-16 lg:px-10">
-          <button type="button" onClick={() => push({ name: 'home' })} className="group flex items-center gap-2.5 outline-none">
+        {/* 顶栏：手机上只留两个 44 命中区的入口，文字导航交给 md+ */}
+        <header className="safe-top flex h-14 shrink-0 items-center gap-1 px-3 sm:px-6 lg:h-16 lg:px-10">
+          <button type="button" onClick={() => push({ name: 'home' })} className="tap flex h-11 items-center gap-2.5 rounded-xl pr-2 pl-1.5 outline-none">
             <span className="grid size-8 place-items-center rounded-lg border border-white/15 bg-white/[0.06] text-white shadow-inner backdrop-blur">
               <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M4 4h16v16H4z" opacity=".35" />
@@ -118,11 +111,11 @@ export function HomeScreen() {
             </span>
             <span className="flex flex-col leading-none">
               <span className="text-[15px] font-semibold tracking-tight">迷宫世界</span>
-              <span className="mt-1 font-mono text-[9px] tracking-[0.24em] text-white/40">MAZE / WORLDS</span>
+              <span className="mt-1 hidden font-mono text-[9px] tracking-[0.24em] text-white/40 sm:block">MAZE / WORLDS</span>
             </span>
           </button>
 
-          <nav className="hidden items-center gap-1 md:flex">
+          <nav className="ml-4 hidden items-center gap-1 md:flex">
             {[
               { label: '进入世界', onClick: () => push({ name: 'play' }) },
               { label: '世界管理', onClick: () => push({ name: 'worlds' }) },
@@ -133,225 +126,205 @@ export function HomeScreen() {
                 key={item.label}
                 type="button"
                 onClick={item.onClick}
-                className="rounded-full px-3.5 py-1.5 text-[13px] text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white"
+                className="tap rounded-full px-3.5 py-1.5 text-[13px] text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white"
               >
                 {item.label}
               </button>
             ))}
           </nav>
 
-          <div className="flex items-center gap-1.5">
+          <div className="ml-auto flex items-center gap-0.5">
+            {/* 手机：只留图标，避免把「局域网联机」挤成两行 */}
             <button
               type="button"
               onClick={() => push({ name: 'play', opts: { openMultiplayer: true } })}
-              className="glass inline-flex h-8 items-center gap-2 rounded-full border border-white/10 px-3 text-[12px] text-white/75 transition-colors hover:border-white/20 hover:text-white"
+              aria-label={netLabel}
+              className="tap press grid size-11 place-items-center rounded-full text-white/75 active:bg-white/10 md:hidden"
+            >
+              <span className="relative grid place-items-center">
+                {net.room || net.connected
+                  ? <span className="size-2 rounded-full bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.18)]" />
+                  : <WifiOff className="size-[19px] opacity-70" />}
+              </span>
+            </button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => push({ name: 'play', opts: { openMultiplayer: true } })}
+              className="glass tap hidden h-9 items-center gap-2 rounded-full border border-white/10 px-3 text-[12px] text-white/75 md:inline-flex"
             >
               {net.room ? (
                 <>
                   <span className="relative flex size-1.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-70" /><span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" /></span>
-                  <span className="max-w-[110px] truncate">房间 {net.room.code} · {net.room.players.length} 人</span>
+                  <span className="max-w-[110px] truncate">{netLabel}</span>
                 </>
               ) : net.connected ? (
                 <><span className="size-1.5 rounded-full bg-emerald-400" /><span>联机在线</span></>
               ) : (
                 <><WifiOff className="size-3.5 opacity-60" /><span>局域网联机</span></>
               )}
-            </button>
-            <Button
-              variant="ghost" size="icon"
-              className="rounded-full text-white/65 hover:bg-white/10 hover:text-white"
-              onClick={() => push({ name: 'settings' })} aria-label="设置"
-            >
-              <Settings2 className="size-[17px]" />
             </Button>
+            <button
+              type="button"
+              onClick={() => push({ name: 'settings' })}
+              aria-label="设置"
+              className="tap press grid size-11 place-items-center rounded-full text-white/65 active:bg-white/10"
+            >
+              <Settings2 className="size-[19px]" />
+            </button>
           </div>
         </header>
 
-        <main className="scrollbar-none min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex min-h-full w-full max-w-[1360px] flex-col justify-center px-5 pt-3 pb-8 sm:px-7 lg:grid lg:grid-cols-[minmax(0,1.12fr)_minmax(0,430px)] lg:items-center lg:gap-14 lg:px-12 lg:pt-0 lg:pb-20 xl:gap-20">
-            {/* 左侧 Hero */}
-            <section className="min-w-0">
+        <main className="scrollbar-none min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {/* 手机：单列 hero → 世界卡 → 两个入口；桌面：两栏，卡片跨两行 */}
+          <div className="mx-auto flex min-h-full w-full max-w-[1360px] flex-col gap-4 px-4 pt-2 pb-8 sm:px-7 lg:grid lg:grid-cols-[minmax(0,1.12fr)_minmax(0,430px)] lg:grid-rows-[auto_auto] lg:items-center lg:gap-x-14 lg:gap-y-6 lg:px-12 lg:pt-0 lg:pb-20">
+            {/* Hero：手机压到两行，桌面保留原来的气势 */}
+            <section className="min-w-0 lg:col-start-1 lg:row-start-1 lg:self-end">
               <div className="animate-fade-up inline-flex items-center gap-2.5">
                 <span className="h-px w-7 bg-[#f2a65a]/80" />
-                <span className="font-mono text-[10px] tracking-[0.22em] text-[#f2a65a]/95 sm:text-[11px]">3D FIRST-PERSON MAZE · 9 MODES</span>
+                <span className="font-mono text-[10px] tracking-[0.2em] text-[#f2a65a]/95">3D 第一人称迷宫 · 9 种玩法</span>
               </div>
 
-              <h1 className="animate-fade-up delay-1 mt-4 text-[clamp(3.15rem,9.4vw,4.1rem)] leading-[1.02] font-semibold tracking-[-0.055em] text-balance sm:text-[clamp(4rem,8vw,5.2rem)] lg:mt-5 lg:text-[clamp(4rem,5.6vw,5.9rem)] lg:leading-[0.98]">
+              <h1 className="animate-fade-up delay-1 font-display-cn mt-3 text-[28px] leading-[1.18] text-balance sm:text-[clamp(2.6rem,6vw,3.4rem)] lg:mt-4 lg:text-[clamp(3.4rem,4.6vw,4.6rem)] lg:leading-[1.04]">
                 走进回廊，
-                <br />
                 <span className="text-white/92">找到出口</span>
-                <span className="ml-1 inline-block size-[0.17em] rounded-full bg-[#f2a65a] align-baseline" />
+                <span className="ml-1.5 inline-block size-[0.16em] rounded-full bg-[#f2a65a] align-baseline" />
               </h1>
 
-              <p className="animate-fade-up delay-2 mt-5 max-w-[33rem] text-[14px] leading-[1.8] text-white/58 sm:text-[15px]">
-                穿行于可以被重新发明的回廊。九种玩法、可自由拆装的规则，以及随时可以推翻重来的世界配置——每一面墙，都由你定义。
+              <p className="animate-fade-up delay-2 mt-3 hidden max-w-[33rem] text-[15px] leading-[1.8] text-white/55 sm:block">
+                九种玩法、可自由拆装的规则，以及随时可以推翻重来的世界配置——每一面墙，都由你定义。
               </p>
-
-              <div className="animate-fade-up delay-3 mt-7 flex flex-col gap-3 sm:mt-8">
-                <button
-                  type="button"
-                  onClick={() => push({ name: 'play' })}
-                  className="group relative flex h-[58px] w-full max-w-[360px] items-center gap-3 overflow-hidden rounded-xl bg-[#f4f1ea] px-3.5 text-left text-[#111216] shadow-[0_22px_60px_-20px_rgba(255,235,205,0.45)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-white active:translate-y-0"
-                >
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#111216] text-[#f4f1ea]">
-                    <Play className="size-4 translate-x-px fill-current" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] leading-tight font-semibold">进入世界</span>
-                    <span className="mt-0.5 block truncate text-[11px] text-black/55">
-                      {currentWorld.name} · {mode.name} · {resolvedCurrent.width}×{resolvedCurrent.height}
-                    </span>
-                  </span>
-                  <ArrowRight className="size-[18px] shrink-0 text-black/45 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-black" />
-                </button>
-
-                <div className="flex w-full max-w-[360px] flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => push({ name: 'worlds' })}
-                    className="glass inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-white/12 px-3 text-[13px] font-medium text-white/82 transition-colors hover:border-white/25 hover:bg-white/[0.09] hover:text-white"
-                  >
-                    <Layers className="size-4 opacity-70" />世界管理
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => push({ name: 'records' })}
-                    className="glass inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-white/12 px-3 text-[13px] font-medium text-white/82 transition-colors hover:border-white/25 hover:bg-white/[0.09] hover:text-white"
-                  >
-                    <History className="size-4 opacity-70" />历史记录
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => push({ name: 'play', opts: { openMultiplayer: true } })}
-                    className="glass inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-white/12 px-3 text-[13px] font-medium text-white/82 transition-colors hover:border-white/25 hover:bg-white/[0.09] hover:text-white sm:hidden"
-                    aria-label="加入房间"
-                  >
-                    <Users className="size-4 opacity-70" />联机
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => push({ name: 'play', opts: { openMultiplayer: true } })}
-                  className="group mt-0.5 inline-flex w-fit items-center gap-1.5 text-[12px] text-white/45 transition-colors hover:text-white/85"
-                >
-                  <Users className="size-3.5" />
-                  已有邀请码？加入局域网房间
-                  <ArrowUpRight className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                </button>
-              </div>
-
-              {/* 移动端背景控制 */}
-              <BackgroundControls ui={ui} updateUi={updateUi} className="mt-7 w-full lg:hidden" />
             </section>
 
-            {/* 右侧当前世界卡片 */}
-            <aside className="animate-fade-up delay-3 mt-8 min-w-0 lg:mt-0">
+            {/* 当前世界 + 主操作 */}
+            <aside className="animate-fade-up delay-2 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-center">
               <div className="glass-strong relative overflow-hidden rounded-2xl border border-white/12 p-4 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.9)] sm:p-5">
                 <div
                   className="pointer-events-none absolute -top-24 -right-16 size-56 rounded-full opacity-25 blur-3xl"
                   style={{ background: `radial-gradient(circle, ${mode.accent}, transparent 68%)` }}
                 />
                 <div className="relative flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-mono text-[10px] tracking-[0.2em] text-white/45">
+                  <div className="flex items-center gap-2 font-mono text-[11px] tracking-[0.16em] text-white/45">
                     <span className="size-1.5 rounded-full bg-[#f2a65a]" />
-                    当前世界 / CURRENT WORLD
+                    当前世界
                   </div>
-                  <Button
-                    variant="ghost" size="icon-sm"
-                    className="text-white/50 hover:bg-white/10 hover:text-white"
+                  <button
+                    type="button"
                     onClick={() => push({ name: 'world-edit', worldId: currentWorld.id })}
                     aria-label="编辑当前世界"
+                    className="press -mr-1.5 grid size-11 place-items-center rounded-full text-white/50 active:bg-white/10"
                   >
-                    <Edit3 className="size-3.5" />
-                  </Button>
+                    <Edit3 className="size-4" />
+                  </button>
                 </div>
 
-                <div className="relative mt-4 flex items-start gap-3">
+                <div className="relative mt-3 flex items-start gap-3">
                   <WorldIconTile icon={currentWorld.icon} accent={mode.accent} size="lg" />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                      <h2 className="truncate text-[22px] leading-tight font-semibold tracking-tight">{currentWorld.name}</h2>
+                      <h2 className="truncate text-[21px] leading-tight font-semibold">{currentWorld.name}</h2>
                       <ModeBadge mode={currentWorld.mode} />
                     </div>
-                    <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-relaxed text-white/50">{currentWorld.description}</p>
+                    <p className="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-white/50">{currentWorld.description}</p>
                   </div>
                 </div>
 
-                <div className="relative mt-4 grid grid-cols-2 gap-2">
-                  {primaryStats.map((s) => (
-                    <div key={s.label} className="rounded-lg border border-white/[0.07] bg-white/[0.035] px-3 py-2.5">
-                      <div className="text-[10px] tracking-wider text-white/38">{s.label}</div>
-                      <div className="mt-1 truncate text-[13px] font-medium text-white/90 tabular">{s.value}</div>
+                <div className="relative mt-3.5 flex gap-2">
+                  {primaryStats.slice(0, 2).map((s) => (
+                    <div key={s.label} className="min-w-0 flex-1 rounded-xl border border-white/[0.07] bg-white/[0.035] px-3 py-2">
+                      <div className="text-[11px] text-white/40">{s.label}</div>
+                      <div className="mt-0.5 truncate text-[13px] font-medium text-white/90 tabular">{s.value}</div>
                     </div>
                   ))}
                 </div>
-
-                {extraStats.length > 0 && (
-                  <div className="relative mt-2 flex flex-wrap gap-1.5">
-                    {extraStats.map((s) => (
-                      <span key={s.label} className="rounded-md border border-white/[0.07] bg-white/[0.025] px-2 py-1 text-[11px] text-white/55">
-                        <span className="text-white/35">{s.label}</span> {s.value}
+                {primaryStats.length > 2 && (
+                  <div className="relative mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-0.5 text-[11.5px] text-white/40">
+                    {primaryStats.slice(2).map((s) => (
+                      <span key={s.label} className="tabular">
+                        {s.label} <span className="text-white/65">{s.value}</span>
                       </span>
                     ))}
                   </div>
                 )}
 
-                <div className="relative mt-3 flex items-center gap-3 rounded-lg border border-white/[0.07] bg-white/[0.03] px-3 py-2.5">
+                <div className="relative mt-2 flex items-center gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2.5">
                   <Trophy className="size-4 shrink-0 text-[#f2a65a]/85" />
                   {best.time !== null ? (
-                    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-[10px] text-white/38">最佳用时</div>
-                        <div className="text-[15px] leading-tight font-semibold tabular">{formatTime(best.time)}</div>
-                      </div>
-                      {best.score !== null && (
-                        <div className="text-right">
-                          <div className="text-[10px] text-white/38">最高分</div>
-                          <div className="text-[15px] leading-tight font-semibold tabular">{best.score.toLocaleString()}</div>
+                    <>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] text-white/40">本项目最佳</div>
+                        <div className="text-[15px] leading-tight font-semibold tabular">
+                          {formatTime(best.time)}
+                          {best.score !== null && <span className="ml-2 text-[12px] font-normal text-white/50">{best.score.toLocaleString()} 分</span>}
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    </>
                   ) : (
                     <div className="min-w-0 flex-1">
-                      <div className="text-[12px] text-white/70">还没有计时纪录</div>
-                      <div className="mt-0.5 text-[10.5px] text-white/38">选择竞速或竞赛模式，成绩会按配置自动归档</div>
+                      <div className="text-[13px] text-white/70">还没有计时纪录</div>
+                      <div className="mt-0.5 text-[11.5px] text-white/40">竞速或竞赛模式下完成一局即归档</div>
                     </div>
                   )}
                 </div>
 
-                <div className="relative mt-4 flex items-center gap-2">
-                  <Button
-                    variant="outline"
-                    className="h-9 flex-1 border-white/15 bg-white/[0.04] text-white hover:bg-white/[0.1] hover:text-white dark:bg-white/[0.04]"
-                    onClick={() => setPickerOpen(true)}
-                  >
-                    <Library className="size-4" />更换世界
-                    <ChevronDown className="size-3.5 opacity-60" />
-                  </Button>
-                  <Button
-                    className="h-9 flex-1 bg-[#f4f1ea] text-[#111216] hover:bg-white"
-                    onClick={() => push({ name: 'play' })}
-                  >
-                    <Play className="size-3.5 fill-current" />准备进入
-                  </Button>
-                </div>
+                {/* 主操作：整个页面上唯一的实心按钮，56 高 */}
+                <button
+                  type="button"
+                  onClick={() => push({ name: 'play' })}
+                  className="press relative mt-3.5 flex h-14 w-full items-center gap-3 overflow-hidden rounded-xl bg-[#f4f1ea] px-3.5 text-left text-[#111216] shadow-[0_18px_44px_-18px_rgba(255,235,205,0.5)]"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#111216] text-[#f4f1ea]">
+                    <Play className="size-4 translate-x-px fill-current" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15px] leading-tight font-semibold">进入世界</span>
+                    <span className="mt-0.5 block truncate text-[11.5px] text-black/55">
+                      {currentWorld.name} · {mode.name} · {resolvedCurrent.width}×{resolvedCurrent.height}
+                    </span>
+                  </span>
+                  <ArrowRight className="size-[18px] shrink-0 text-black/45" />
+                </button>
 
-                <div className="relative mt-3.5 flex items-center justify-between text-[10.5px] text-white/35">
-                  <div className="flex items-center gap-1.5">
+                <div className="relative mt-2.5 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-[11px] text-white/35">
                     {[resolvedCurrent.wallColor, resolvedCurrent.floorColor, resolvedCurrent.skyColor].map((c, i) => (
                       <span key={i} className="size-2.5 rounded-full border border-white/20" style={{ background: c }} />
                     ))}
-                    <span className="ml-1">世界自包含 · 可导出</span>
+                    <span className="ml-1 tabular">{best.count > 0 ? `${best.count} 次有效记录` : '尚无记录'}</span>
                   </div>
-                  <span className="tabular">{best.count > 0 ? `${best.count} 次有效记录` : '尚无记录'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen(true)}
+                    className="press -mr-2 inline-flex h-11 items-center gap-1 rounded-full px-2.5 text-[12px] text-white/60 active:bg-white/10"
+                  >
+                    <Library className="size-3.5" />更换世界
+                    <ChevronDown className="size-3.5 opacity-60" />
+                  </button>
                 </div>
               </div>
             </aside>
+
+            {/* 次级入口：手机上只要两个，联机已经在顶栏 */}
+            <div className="animate-fade-up delay-3 flex gap-2 lg:col-start-1 lg:row-start-2 lg:self-start">
+              <button
+                type="button"
+                onClick={() => push({ name: 'worlds' })}
+                className="glass press flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-white/12 text-[13.5px] font-medium text-white/85 active:bg-white/10"
+              >
+                <Layers className="size-[17px] opacity-70" />世界管理
+              </button>
+              <button
+                type="button"
+                onClick={() => push({ name: 'records' })}
+                className="glass press flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-white/12 text-[13.5px] font-medium text-white/85 active:bg-white/10"
+              >
+                <History className="size-[17px] opacity-70" />历史记录
+              </button>
+            </div>
           </div>
         </main>
 
-        {/* 桌面端底部背景控制 */}
+        {/* 桌面端底部：背景控制移出手机首屏，桌面仍可调 */}
         <div className="pointer-events-none absolute bottom-6 left-10 z-20 hidden lg:block">
           <BackgroundControls ui={ui} updateUi={updateUi} className="pointer-events-auto" />
         </div>
@@ -378,7 +351,7 @@ export function HomeScreen() {
                   type="button"
                   onClick={() => { setCurrentWorldId(w.id); setPickerOpen(false) }}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-lg border p-2.5 text-left transition-colors',
+                    'flex min-h-14 w-full items-center gap-3 rounded-lg border p-2.5 text-left transition-colors',
                     active ? 'border-foreground/25 bg-accent/60' : 'border-transparent hover:bg-accent/40',
                   )}
                 >
@@ -397,10 +370,10 @@ export function HomeScreen() {
           </div>
         </div>
         <div className="flex items-center gap-2 border-t p-3">
-          <Button variant="outline" className="flex-1" onClick={() => { setPickerOpen(false); push({ name: 'worlds' }) }}>
+          <Button variant="outline" className="h-11 flex-1" onClick={() => { setPickerOpen(false); push({ name: 'worlds' }) }}>
             <SlidersHorizontal className="size-4" />管理全部世界
           </Button>
-          <Button className="flex-1" onClick={() => { setPickerOpen(false); push({ name: 'world-edit', mode: 'basic' }) }}>
+          <Button className="h-11 flex-1" onClick={() => { setPickerOpen(false); push({ name: 'world-edit', mode: 'basic' }) }}>
             <Plus className="size-4" />新建世界
           </Button>
         </div>
