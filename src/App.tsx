@@ -11,6 +11,7 @@ import { resolveConfig } from '@/lib/config'
 import type { GameRun, GameStartPayload, MazeConfig, ModeId, SessionMode, UISettings, World } from '@/lib/types'
 import {
   STORAGE_KEYS,
+  clampSensitivity,
   loadCurrentWorldId,
   loadGlobalConfig,
   loadRuns,
@@ -118,6 +119,7 @@ export default function App() {
   const updateUi = React.useCallback((patch: Partial<UISettings>) => {
     setUi((prev) => {
       const next = { ...prev, ...patch }
+      if (patch.sensitivity !== undefined) next.sensitivity = clampSensitivity(patch.sensitivity)
       saveUiSettings(next)
       return next
     })

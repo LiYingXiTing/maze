@@ -25,6 +25,15 @@ function safeSet(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage unavailable */ }
 }
 
+/** 视角灵敏度倍率范围（基准 ×1.00 对应 0.0022 rad/px，触屏拖动再 ×1.25） */
+export const SENSITIVITY_MIN = 0.2
+export const SENSITIVITY_MAX = 4
+
+export function clampSensitivity(v: number) {
+  const n = Number.isFinite(v) ? v : 1
+  return Math.min(SENSITIVITY_MAX, Math.max(SENSITIVITY_MIN, n))
+}
+
 export function defaultUiSettings(): UISettings {
   return {
     backgroundSpeed: 34,
@@ -144,7 +153,8 @@ export function saveRuns(runs: GameRun[]) {
 }
 
 export function loadUiSettings(): UISettings {
-  return { ...defaultUiSettings(), ...safeGet<Partial<UISettings>>(K.ui, {}) }
+  const ui = { ...defaultUiSettings(), ...safeGet<Partial<UISettings>>(K.ui, {}) }
+  return { ...ui, sensitivity: clampSensitivity(ui.sensitivity) }
 }
 export function saveUiSettings(ui: UISettings) {
   safeSet(K.ui, ui)

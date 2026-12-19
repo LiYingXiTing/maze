@@ -9,7 +9,9 @@ import {
   CONFIG_SECTIONS, DEFAULT_CONFIG, MODES, SESSIONS, fingerprintConfig, resolveConfig, summaryStats,
 } from '@/lib/config'
 import { cn, formatTime } from '@/lib/utils'
-import { defaultUiSettings, downloadJson, exportWorldBundle, normalizeGlobalConfig } from '@/lib/storage'
+import {
+  SENSITIVITY_MAX, SENSITIVITY_MIN, defaultUiSettings, downloadJson, exportWorldBundle, normalizeGlobalConfig,
+} from '@/lib/storage'
 import { PageShell, SectionTitle } from '@/components/bits'
 import { ConfigForm, FogPreview } from '@/components/ConfigForm'
 import { Badge } from '@/components/ui/badge'
@@ -174,14 +176,14 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
           {/* 操控 */}
           <section className="rounded-[3px] border bg-card/65 p-4">
             <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Gauge className="size-4 text-[#f2a65a]" />操控手感</h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">鼠标锁定视角与触屏拖动视角共用同一灵敏度。</p>
+            <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">鼠标锁定视角与触屏拖动视角共用同一灵敏度（触屏拖动额外 ×1.25），可调范围 {SENSITIVITY_MIN.toFixed(2)}×–{SENSITIVITY_MAX.toFixed(2)}×。</p>
             <div className="mt-4 space-y-3">
               <div className="space-y-2 rounded-[3px] bg-background/40 p-3">
                 <div className="flex items-center justify-between text-[12px]">
                   <span className="flex items-center gap-1.5 font-medium"><MousePointer2 className="size-3.5 text-muted-foreground" />视角灵敏度</span>
                   <span className="text-muted-foreground tabular">× {ui.sensitivity.toFixed(2)}</span>
                 </div>
-                <Slider value={ui.sensitivity} min={0.4} max={2.2} step={0.05} onValueChange={(v) => updateUi({ sensitivity: Math.round(v * 100) / 100 })} aria-label="视角灵敏度" />
+                <Slider value={ui.sensitivity} min={SENSITIVITY_MIN} max={SENSITIVITY_MAX} step={0.05} onValueChange={(v) => updateUi({ sensitivity: Math.round(v * 100) / 100 })} aria-label="视角灵敏度" />
                 <div className="hidden justify-between text-[10px] text-muted-foreground/60 sm:flex"><span>沉稳</span><span>标准</span><span>灵敏</span></div>
               </div>
               <div className="grid gap-2 rounded-[3px] bg-background/40 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
