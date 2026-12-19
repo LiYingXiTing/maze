@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import type { World } from '@/lib/types'
-import { MODES, fingerprintConfig, summaryStats, validateWorldImport } from '@/lib/config'
+import { MODES, combineConfig, fingerprintConfig, summaryStats, validateWorldImport } from '@/lib/config'
 import { cn, formatTime, uid } from '@/lib/utils'
 import { pluginFingerprint } from '@/lib/plugins'
 import { duplicateWorld, exportWorldBundle, downloadJson, normalizeImportedPlugins } from '@/lib/storage'
@@ -14,17 +14,16 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter, ConfirmDialog } from '@/components/ui/overlay'
 import { Textarea } from '@/components/ui/input'
 import { useToast } from '@/components/ui/toast'
-import { resolveConfig } from '@/lib/config'
 
-function worldColors(world: World, globalCfg: ReturnType<typeof useApp>['globalConfig']) {
-  const r = resolveConfig(world.config, globalCfg)
+function worldColors(world: World, playerSettings: ReturnType<typeof useApp>['playerSettings']) {
+  const r = combineConfig(world.config, playerSettings)
   return { wall: r.wallColor, floor: r.floorColor, sky: r.skyColor, cfg: r }
 }
 
 export function WorldsScreen() {
   const app = useApp()
   const toast = useToast()
-  const { worlds, globalConfig, runs, currentWorldId, setCurrentWorldId, saveWorld, deleteWorld, push, pop } = app
+  const { worlds, playerSettings, runs, currentWorldId, setCurrentWorldId, saveWorld, deleteWorld, push, pop } = app
   const [importOpen, setImportOpen] = React.useState(false)
   const [importText, setImportText] = React.useState('')
   const [importError, setImportError] = React.useState('')
@@ -32,10 +31,10 @@ export function WorldsScreen() {
   const fileRef = React.useRef<HTMLInputElement>(null)
 
   const handleExport = (w: World) => {
-    const bundle = exportWorldBundle(w, globalConfig)
+    const bundle = exportWorldBundle(w)
     const safe = w.name.replace(/[^\w\u4e00-\u9fa5-]+/g, '_')
     downloadJson(`maze-world-${safe}.json`, bundle)
-    toast('已导出整个世界 · 继承项已展开为固定值，文件自包含', { title: w.name, tone: 'success' })
+    toast('已导出整个世界 · 世界配置完整自包含', { title: w.name, tone: 'success' })
   }
 
   const handleFile = (file: File | null) => {
@@ -71,7 +70,7 @@ export function WorldsScreen() {
     saveWorld(world)
     setImportOpen(false)
     setImportText('')
-    toast(`「${world.name}」已导入，全部配置已固定，不依赖全局默认值`, { tone: 'success' })
+    toast(`「${world.name}」已导入，世界配置完整自包含`, { tone: 'success' })
     setCurrentWorldId(world.id)
   }
 
@@ -105,12 +104,12 @@ export function WorldsScreen() {
           <SectionTitle hint="点击卡片右上角操作 · 设置当前世界后主界面会同步变化">全部世界</SectionTitle>
           <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
             {worlds.map((w) => {
-              const colors = worldColors(w, globalConfig)
+              const colors = worldColors(w, playerSettings)
               const stats = summaryStats(w.mode, colors.cfg)
               const isCurrent = w.id === currentWorldId
               const mode = MODES[w.mode]
               const fp = pluginFingerprint(w.plugins)
-              const fps = new Set(['time', 'contest'].map((s) => fingerprintConfig(w.mode, s as 'time' | 'contest', colors.cfg, fp)))
+              const fps = new Set(['time', 'contest'].map((s) => fingerprintConfig(w.mode, s as 'time' | 'contest', w.config, fp)))
               const rel = runs.filter((r) => r.status === 'finished' && fps.has(r.fingerprint))
               const times = rel.map((r) => r.timeMs)
               const scores = rel.filter((r) => r.score !== undefined).map((r) => r.score as number)
@@ -238,12 +237,12 @@ export function WorldsScreen() {
         <div className="flex items-start gap-2.5">
           <Layers className="mt-0.5 size-4 shrink-0 text-foreground/60" />
           <span>
-            <span className="font-medium text-foreground/85">世界 = 玩法 + 配置 + 插件。</span>
-            没显式覆盖的字段沿用全局配置；导出会把继承项展开成固定值。
+            <span className="font-medium text-foreground/85">世界 = 玩法 + 完整世界配置 + 插件。</span>
+            世界配置完整自包含；视觉、控制与界面在「设置」中由玩家单独管理。
           </span>
         </div>
-        <Button variant="ghost" className="press h-11 shrink-0 justify-start px-2 text-muted-foreground lg:h-7 sm:justify-center" onClick={() => push({ name: 'settings', tab: 'config' })}>
-          管理全局配置
+        <Button variant="ghost" className="press h-11 shrink-0 justify-start px-2 text-muted-foreground lg:h-7 sm:justify-center" onClick={() => push({ name: 'settings', tab: 'visual' })}>
+          玩家视觉与控制设置
         </Button>
       </div>
 
@@ -252,7 +251,7 @@ export function WorldsScreen() {
         <DialogHeader>
           <DialogTitle>导入世界</DialogTitle>
           <DialogDescription>
-            选择导出的 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">.json</code> 文件，或直接粘贴内容。导入后的所有配置都会固定下来，不依赖当前的全局配置。
+            选择导出的 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">.json</code> 文件，或直接粘贴内容。导入后的世界配置完整固定，不依赖任何本机设置。
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">

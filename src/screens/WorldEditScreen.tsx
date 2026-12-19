@@ -1,11 +1,11 @@
 import * as React from 'react'
 import {
-  AlertTriangle, Check, ChevronDown, Code2, Pencil, Play, Plus, RotateCcw, Save, Sparkles, Trash2, X, Plug, Info,
+  AlertTriangle, Check, ChevronDown, Code2, Pencil, Plus, Save, Sparkles, Trash2, X, Plug, Info,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
-import type { ConfigOverrides, MazeConfig, ModeId, World, WorldPlugin } from '@/lib/types'
+import type { MazeConfig, ModeId, World, WorldConfig, WorldPlugin } from '@/lib/types'
 import {
-  DEFAULT_CONFIG, MODES, MODE_ORDER, configDigest, resolveConfig, summaryStats,
+  MODES, MODE_ORDER, combineConfig, configDigest, finalizeWorldConfig, summaryStats,
 } from '@/lib/config'
 import { cn, uid } from '@/lib/utils'
 import { PLUGIN_TEMPLATE, compilePlugins } from '@/lib/plugins'
@@ -33,28 +33,22 @@ function makeDraft(worldId: string | undefined, mode: ModeId | undefined, worlds
   return { draft: base, isNew: true }
 }
 
-function countOverrides(cfg: ConfigOverrides) {
-  return Object.entries(cfg).filter(([, v]) => v !== undefined).length
-}
-
 export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: ModeId }) {
   const app = useApp()
   const toast = useToast()
-  const { worlds, globalConfig, saveWorld, deleteWorld, setCurrentWorldId, push, pop } = app
+  const { worlds, playerSettings, saveWorld, deleteWorld, setCurrentWorldId, push, pop } = app
   const init = React.useMemo(() => makeDraft(worldId, mode, worlds, app.currentWorldId), []) // 只在进入页面时初始化一次
   const [draft, setDraft] = React.useState<World>(init.draft)
   const isNew = init.isNew
   const initialJson = React.useRef(JSON.stringify(init.draft))
 
-  const effective = React.useMemo(() => resolveConfig(draft.config, globalConfig), [draft.config, globalConfig])
+  const effective = React.useMemo(() => combineConfig(draft.config, playerSettings), [draft.config, playerSettings])
 
   const stats = React.useMemo(() => summaryStats(draft.mode, effective), [draft.mode, effective])
-  const overrideCount = countOverrides(draft.config)
   const dirty = JSON.stringify(draft) !== initialJson.current
 
   const [discardOpen, setDiscardOpen] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
-  const [clearOpen, setClearOpen] = React.useState(false)
 
   /* ----- plugin editor ----- */
   const [editorOpen, setEditorOpen] = React.useState(false)
@@ -100,12 +94,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
   }
 
   const setConfig = (key: keyof MazeConfig, value: unknown) => {
-    setDraft((d) => {
-      const next: ConfigOverrides = { ...d.config }
-      if (value === undefined) delete next[key]
-      else (next as Record<string, unknown>)[key] = value
-      return { ...d, config: next }
-    })
+    setDraft((d) => ({ ...d, config: { ...d.config, [key]: value } as WorldConfig }))
   }
 
   const handleSave = () => {
@@ -114,6 +103,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
       ...draft,
       name: name.slice(0, 24),
       description: draft.description.trim().slice(0, 140),
+      config: finalizeWorldConfig(draft.config),
       updatedAt: Date.now(),
       createdAt: isNew ? Date.now() : draft.createdAt,
       plugins: (draft.plugins ?? []).map((p) => ({ ...p })),
@@ -123,7 +113,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
     initialJson.current = JSON.stringify(saved)
     toast(isNew ? `世界「${saved.name}」已创建` : `世界「${saved.name}」已保存`, {
       tone: 'success',
-      title: overrideCount > 0 ? `${overrideCount} 项覆盖，其余沿用全局` : '全部字段沿用全局配置',
+      title: '世界配置完整自包含',
     })
     pop()
   }
@@ -140,7 +130,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
       title={isNew ? '新建世界' : `编辑 · ${draft.name || '未命名世界'}`}
       subtitle={isNew
         ? '选择玩法与图标，再调整任意配置项'
-        : `${MODES[draft.mode].name} · ${overrideCount > 0 ? `覆盖 ${overrideCount} 项` : '全部沿用全局'} · ${configDigest(effective)}`}
+        : `${MODES[draft.mode].name} · ${configDigest(effective)}`}
       onBack={handleBack}
       wide
       actions={
@@ -235,9 +225,9 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
 
           {/* 配置 */}
           <section>
-            <SectionTitle hint={overrideCount > 0 ? `已覆盖 ${overrideCount} / ${Object.keys(DEFAULT_CONFIG).length} 项` : '全部沿用全局配置'}>
+            <SectionTitle hint="世界配置完整自包含">
               世界配置
-              <span className="ml-2 text-[10px] font-normal tracking-normal text-muted-foreground/60">改任何一项（含颜色）都会成为独立的计时赛道</span>
+              <span className="ml-2 text-[10px] font-normal tracking-normal text-muted-foreground/60">只由世界配置决定计时赛道与「一异即分」指纹</span>
             </SectionTitle>
             <ConfigForm
               key={draft.mode}
@@ -245,16 +235,10 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               value={draft.config}
               effective={effective}
               onChange={setConfig}
-              inheritMode
-              defaultOpen={draft.mode === 'custom' ? ['custom', 'maze'] : ['maze', 'visual']}
+              defaultOpen={draft.mode === 'custom' ? ['custom', 'maze'] : ['maze', 'fog']}
             />
-            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-border/60 pt-2.5 text-[11px] text-muted-foreground">
-              <span>未覆盖的字段沿用全局配置；导出世界时会自动展开为固定值。</span>
-              {overrideCount > 0 && (
-                <Button variant="ghost" size="xs" onClick={() => setClearOpen(true)} className="tap press h-9 px-2 text-muted-foreground">
-                  <RotateCcw className="size-3" />清空全部覆盖
-                </Button>
-              )}
+            <div className="mt-2.5 border-t border-dashed border-border/60 pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+              世界配置随世界保存与导出；视觉、控制与界面（小地图）属于玩家本机配置，在「设置」中随时修改，不影响世界指纹。
             </div>
           </section>
 
@@ -406,28 +390,14 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
           </div>
 
           <div className="rounded-[3px] border bg-card/65 p-3.5">
-            <div className="text-[12px] font-medium">继承关系</div>
-            <div className="mt-2.5 space-y-2 text-[11.5px]">
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">本世界覆盖</span>
-                <span className="font-medium tabular">{overrideCount} 项</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">沿用全局配置</span>
-                <span className="font-medium tabular">{Object.keys(DEFAULT_CONFIG).length - overrideCount} 项</span>
-              </div>
-              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-                <div className="h-full rounded-full bg-[#f2a65a] transition-all" style={{ width: `${(overrideCount / Object.keys(DEFAULT_CONFIG).length) * 100}%` }} />
-              </div>
-              <p className="text-[10.5px] leading-relaxed text-muted-foreground/75">
-                全局配置只有在世界某项「沿用全局」时才生效。导出的世界会把继承项展开成固定值。
-              </p>
-            </div>
-            {overrideCount > 0 && (
-              <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => setClearOpen(true)}>
-                <RotateCcw className="size-3.5" />全部恢复为沿用全局
+            <div className="text-[12px] font-medium">世界配置与玩家配置</div>
+            <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed text-muted-foreground">
+              <p>本页编辑的是这个世界的完整世界配置：生成、算法参数、迷雾、玩法元素与规则。它只属于这个世界。</p>
+              <p>配色、视野、灵敏度、疾跑模式、小地图与界面显示在「设置」中单独保存；游戏内暂停时也能随时改，不产生新赛道。</p>
+              <Button variant="ghost" size="xs" className="tap press h-9 px-2" onClick={() => push({ name: 'settings', tab: 'visual' })}>
+                <Pencil className="size-3" />前往设置调整视觉与控制
               </Button>
-            )}
+            </div>
           </div>
 
           {!isNew && (
@@ -452,14 +422,6 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
         description="你对这个世界所做的配置与文字改动都不会被保存。"
         confirmText="放弃修改"
         destructive
-      />
-      <ConfirmDialog
-        open={clearOpen}
-        onClose={() => setClearOpen(false)}
-        onConfirm={() => setDraft((d) => ({ ...d, config: {} }))}
-        title="清空全部覆盖？"
-        description="所有配置项都会恢复为「沿用全局配置」。自定义元素组合也会一并清除，但玩法类型、名称与插件会保留。"
-        confirmText="清空覆盖"
       />
       <ConfirmDialog
         open={deleteOpen}

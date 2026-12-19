@@ -17,20 +17,20 @@ import { WorldGlyph } from '@/components/icons'
 export function HomeScreen() {
   const app = useApp()
   const net = useNet()
-  const { currentWorld, resolvedCurrent, worlds, runs, setCurrentWorldId, push } = app
+  const { currentWorld, currentConfig, worlds, runs, setCurrentWorldId, push } = app
   const [pickerOpen, setPickerOpen] = React.useState(false)
   const mode = MODES[currentWorld.mode]
 
   const best = React.useMemo(() => {
     const fp = pluginFingerprint(currentWorld.plugins)
-    const fps = new Set(['time', 'contest'].map((s) => fingerprintConfig(currentWorld.mode, s as 'time' | 'contest', resolvedCurrent, fp)))
+    const fps = new Set(['time', 'contest'].map((s) => fingerprintConfig(currentWorld.mode, s as 'time' | 'contest', currentWorld.config, fp)))
     const rel = runs.filter((r) => r.status === 'finished' && fps.has(r.fingerprint))
     const times = rel.map((r) => r.timeMs).filter((n) => Number.isFinite(n))
     const scores = rel.filter((r) => r.score !== undefined).map((r) => r.score as number)
     return { time: times.length ? Math.min(...times) : null, score: scores.length ? Math.max(...scores) : null, count: rel.length }
-  }, [runs, currentWorld, resolvedCurrent])
+  }, [runs, currentWorld])
 
-  const stats = React.useMemo(() => summaryStats(currentWorld.mode, resolvedCurrent), [currentWorld.mode, resolvedCurrent])
+  const stats = React.useMemo(() => summaryStats(currentWorld.mode, currentConfig), [currentWorld.mode, currentConfig])
   const netLabel = net.room ? `房间 ${net.room.code}` : net.connected ? '联机在线' : '局域网'
 
   const entries = [
@@ -43,9 +43,9 @@ export function HomeScreen() {
   return (
     <div className="relative h-dvh w-full overflow-hidden bg-background text-foreground">
       <MazeBackdrop
-        wallColor={resolvedCurrent.wallColor}
-        floorColor={resolvedCurrent.floorColor}
-        skyColor={resolvedCurrent.skyColor}
+        wallColor={currentConfig.wallColor}
+        floorColor={currentConfig.floorColor}
+        skyColor={currentConfig.skyColor}
         speed={app.ui.backgroundSpeed}
         direction={app.ui.backgroundDirection}
         paused={app.ui.backgroundPaused}
@@ -135,7 +135,7 @@ export function HomeScreen() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-[15px] leading-none font-semibold">走进去</span>
                   <span className="mono mt-1 block truncate text-[10px] tracking-[0.12em] uppercase opacity-55">
-                    {resolvedCurrent.width}×{resolvedCurrent.height} · {mode.en}
+                    {currentConfig.width}×{currentConfig.height} · {mode.en}
                   </span>
                 </span>
                 <ArrowRight className="size-4 shrink-0 opacity-55" />
@@ -153,7 +153,7 @@ export function HomeScreen() {
             {/* 配色就是世界的一部分：三个色块 */}
             <div className="mt-3 flex items-center gap-2 text-[11px] text-foreground/35">
               <span className="flex items-center gap-1">
-                {[resolvedCurrent.wallColor, resolvedCurrent.floorColor, resolvedCurrent.skyColor].map((c) => (
+                {[currentConfig.wallColor, currentConfig.floorColor, currentConfig.skyColor].map((c) => (
                   <span key={c} className="size-2.5 border border-foreground/15" style={{ background: c }} />
                 ))}
               </span>

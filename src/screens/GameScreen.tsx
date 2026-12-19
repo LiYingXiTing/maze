@@ -1,19 +1,20 @@
 import * as React from 'react'
 import {
   ArrowDown, ChevronUp, Compass, Eraser, Eye, Flag, Gauge, Ghost, Heart, Home, Keyboard, Layers,
-  MapPin, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, Sparkles, Star, Target,
+  MapPin, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, SlidersHorizontal, Sparkles, Star, Target,
   Timer, Trophy, Undo2, Users, X, Zap,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { newSeed, useNet } from '@/lib/net'
-import { MODES, SESSIONS, featuresFor, fingerprintConfig } from '@/lib/config'
+import { MODES, SESSIONS, CONTROL_SECTIONS, INTERFACE_SECTIONS, VISUAL_SECTIONS, categoryOfKey, combineConfig, featuresFor, fingerprintConfig, worldConfigOf } from '@/lib/config'
 import { pluginFingerprint } from '@/lib/plugins'
 import { clamp, cn, formatTime, uid } from '@/lib/utils'
+import { ConfigForm } from '@/components/ConfigForm'
 import {
   MARK_SYMBOLS, MazeEngine,
   type EngineAction, type EngineEvent, type EngineResult, type EngineSnapshot, type MapMark,
 } from '@/lib/engine'
-import type { GameRun, GameStartPayload, MazeConfig, RunStats, ScoreLine, SprintControl } from '@/lib/types'
+import type { ControlConfig, GameRun, GameStartPayload, InterfaceConfig, MazeConfig, RunStats, ScoreLine, SprintControl, VisualConfig } from '@/lib/types'
 import { MODE_ICONS } from '@/components/icons'
 import { GameMinimap, minimapModeFor } from '@/components/GameMinimap'
 import { Button } from '@/components/ui/button'
@@ -44,9 +45,13 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const net = useNet()
   const toast = useToast()
   const clearToasts = useClearToasts()
-  const { addRun, pop, ui, runs: initialRuns } = app
+  const { addRun, pop, runs: initialRuns, playerSettings, updatePlayerSettings } = app
 
-  const cfg = payload.config
+  // 世界配置来自本局负载（含准备页的临时调整）；视觉 / 控制 / 界面实时取自玩家配置，可随时修改
+  const worldCfg = React.useMemo(() => worldConfigOf(payload.config), [payload.config])
+  const cfg = React.useMemo(() => combineConfig(worldCfg, playerSettings), [worldCfg, playerSettings])
+  const cfgRef = React.useRef(cfg)
+  cfgRef.current = cfg
   const mode = payload.mode
   const sessionMode = payload.sessionMode
   const features = React.useMemo(() => featuresFor(mode, cfg), [mode, cfg])
@@ -56,8 +61,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const online = !!payload.roomCode
 
   const fp = React.useMemo(
-    () => fingerprintConfig(mode, sessionMode, cfg, pluginFingerprint(payload.plugins)),
-    [mode, sessionMode, cfg, payload.plugins],
+    () => fingerprintConfig(mode, sessionMode, worldCfg, pluginFingerprint(payload.plugins)),
+    [mode, sessionMode, worldCfg, payload.plugins],
   )
 
   // 进入对局前的个人最佳（用于结算页的「新纪录」标记），只在挂载时读取一次
@@ -90,6 +95,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const [markOpen, setMarkOpen] = React.useState(false)
   const [wpOpen, setWpOpen] = React.useState(false)
   const [playersOpen, setPlayersOpen] = React.useState(false)
+  const [settingsOpen, setSettingsOpen] = React.useState(false)
+  const [settingsTab, setSettingsTab] = React.useState<'visual' | 'control' | 'interface'>('visual')
   const [telePick, setTelePick] = React.useState(false)
   const [wpTargets, setWpTargets] = React.useState<{ current: MapMark; targets: MapMark[] } | null>(null)
   const [symbol, setSymbol] = React.useState('A')
@@ -99,8 +106,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const savedRef = React.useRef(false)
   const dockRef = React.useRef<HTMLDivElement>(null)
 
-  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, finished: !!result })
-  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, finished: !!result }
+  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, settingsOpen, finished: !!result })
+  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, settingsOpen, finished: !!result }
 
   // 对局中：Toast 抬高到操作栏上方；把操作栏实际高度写给 CSS，按钮换行时也不会遮挡
   React.useEffect(() => {
@@ -150,7 +157,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       engine = new MazeEngine({
         canvas,
         payload,
-        sensitivity: ui.sensitivity,
+        sensitivity: cfg.sensitivity,
         sendNetState: (s) => { netRef.current.sendState({ ...s }) },
         callbacks: {
           onState: (s) => setSnap(s),
@@ -167,7 +174,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               mode: payload.mode,
               sessionMode: payload.sessionMode,
               fingerprint: fp,
-              config: payload.config,
+              config: cfgRef.current,
               seed: payload.seed,
               status: r.success ? 'finished' : 'failed',
               reason: r.reason,
@@ -196,7 +203,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
           onAction: (a: EngineAction) => {
             const cur = overlayStateRef.current
             if (a === 'pause') {
-              if (cur.paused || cur.finished || cur.markOpen || cur.wpOpen || cur.telePick || cur.helpOpen || cur.playersOpen) return
+              if (cur.paused || cur.finished || cur.markOpen || cur.wpOpen || cur.telePick || cur.helpOpen || cur.playersOpen || cur.settingsOpen) return
               engineRef.current?.setPaused(true)
               setPaused(true)
             } else if (a === 'mark') {
@@ -234,9 +241,19 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // 玩家配置（视觉 / 控制 / 界面）实时应用到引擎
   React.useEffect(() => {
-    engineRef.current?.setSensitivity(ui.sensitivity)
-  }, [ui.sensitivity])
+    engineRef.current?.applyLiveConfig(cfg)
+  }, [cfg])
+  React.useEffect(() => {
+    if (cfg.sprintControl !== 'button' || cfg.sprintMultiplier <= 1) setSprint(false)
+  }, [cfg.sprintControl, cfg.sprintMultiplier])
+  const updateLiveField = React.useCallback((key: keyof MazeConfig, value: unknown) => {
+    const cat = categoryOfKey(key)
+    if (cat === 'visual') updatePlayerSettings({ visual: { [key]: value } as Partial<VisualConfig> })
+    else if (cat === 'control') updatePlayerSettings({ control: { [key]: value } as Partial<ControlConfig> })
+    else if (cat === 'interface') updatePlayerSettings({ interface: { [key]: value } as Partial<InterfaceConfig> })
+  }, [updatePlayerSettings])
 
   // 联机：同步远端玩家位置 / 远端事件
   React.useEffect(() => {
@@ -300,6 +317,13 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
     engineRef.current?.setPaused(false)
     setPaused(false)
     setHelpOpen(false)
+    setSettingsOpen(false)
+  }
+  const openInGameSettings = () => {
+    engineRef.current?.setPaused(true)
+    setPaused(true)
+    setSettingsTab('visual')
+    setSettingsOpen(true)
   }
   const exitGame = () => {
     pop()
@@ -498,6 +522,15 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
             )}
             <button
               type="button"
+              onClick={openInGameSettings}
+              aria-label="画面与控制"
+              title="画面与控制"
+              className="glass-strong grid size-11 place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
+            >
+              <SlidersHorizontal className="size-[18px]" />
+            </button>
+            <button
+              type="button"
               onClick={pauseGame}
               aria-label="暂停"
               title="暂停 (Esc)"
@@ -691,7 +724,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                 </Button>
                 <div className="grid grid-cols-2 gap-2">
                   {!online && (
-                    <Button variant="outline" className="h-10" onClick={() => { setPaused(false); onRetry() }}>
+                    <Button variant="outline" className="h-10" onClick={() => { setPaused(false); setSettingsOpen(false); setHelpOpen(false); onRetry() }}>
                       <RefreshCw className="size-4" />重开一局
                     </Button>
                   )}
@@ -701,8 +734,51 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                 </div>
                 <button
                   type="button"
-                  onClick={() => setHelpOpen((v) => !v)}
+                  onClick={() => { setHelpOpen(false); setSettingsOpen((v) => !v) }}
                   className="mt-1 flex w-full items-center justify-between rounded-[3px] border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-left text-sm text-white/75 transition hover:bg-white/[0.06]"
+                >
+                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-white/50" />画面与控制（实时生效）</span>
+                  <ChevronUp className={cn('size-4 text-white/40 transition-transform', !settingsOpen && 'rotate-180')} />
+                </button>
+                {settingsOpen && (
+                  <div className="rounded-[3px] border border-white/10 bg-black/25 p-2.5">
+                    <div className="mb-2 grid grid-cols-3 gap-1.5">
+                      {([
+                        ['visual', '视觉', VISUAL_SECTIONS, 'visual'],
+                        ['control', '控制', CONTROL_SECTIONS, 'control'],
+                        ['interface', '界面', INTERFACE_SECTIONS, 'minimap'],
+                      ] as const).map(([id, label, sections, open]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setSettingsTab(id)}
+                          aria-pressed={settingsTab === id}
+                          className={cn('press h-9 rounded-[3px] border text-[12px]', settingsTab === id ? 'border-[var(--ember)]/60 bg-[var(--ember)]/15 font-medium text-[var(--ember)]' : 'border-white/10 bg-white/[0.04] text-white/65')}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="scrollbar-thin max-h-[46dvh] overflow-y-auto rounded-[3px] border border-white/10 bg-background/85 p-3 text-foreground">
+                      <ConfigForm
+                        key={settingsTab}
+                        mode={mode}
+                        value={{}}
+                        effective={cfg}
+                        onChange={updateLiveField}
+                        sections={settingsTab === 'visual' ? VISUAL_SECTIONS : settingsTab === 'control' ? CONTROL_SECTIONS : INTERFACE_SECTIONS}
+                        defaultOpen={[settingsTab === 'visual' ? 'visual' : settingsTab === 'control' ? 'control' : 'minimap']}
+                        allowCollapse={false}
+                        sectionLayout="chips"
+                      />
+                    </div>
+                    <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">修改立即保存并生效，不改变本局世界配置、指纹与成绩归档；世界配置的临时调整请在准备页「临时调整」中进行。</p>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setSettingsOpen(false); setHelpOpen((v) => !v) }}
+                  className="flex w-full items-center justify-between rounded-[3px] border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-left text-sm text-white/75 transition hover:bg-white/[0.06]"
                 >
                   <span className="flex items-center gap-2"><Keyboard className="size-4 text-white/50" />操作说明</span>
                   <ChevronUp className={cn('size-4 text-white/40 transition-transform', !helpOpen && 'rotate-180')} />
