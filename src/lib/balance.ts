@@ -145,6 +145,7 @@ export const FIELD_BALANCE: Record<keyof MazeConfig, FieldBalance> = {
 
   /* ------------------------------ 视觉配置 ------------------------------ */
   fov: A('visual', 0, 0, 1, 0, 0, 3, '更宽视野只带来边际的边缘信息，本质是视野舒适度与防晕适配。'),
+  pinchFovEnabled: A('visual', 0, 0, 0, 0, 0, 3, '只是给本就可随时调整的 FOV 提供双指捏合手势，仍限制在 55°–115° 同一范围内，不额外扩展视野或机动，属操作便利与适配。'),
   viewBob: A('visual', 0, 0, 0, 0, 0, 3, '视角摇晃纯粹影响观感与晕动症，不提供任何游戏优势。'),
   wallColor: A('visual', 0, 0, 0, 0, 0, 2, '墙色主要满足对比度与视觉偏好，不改变迷宫与信息量。'),
   skyColor: A('visual', 0, 0, 0, 0, 0, 1, '天空色只影响氛围观感。'),
@@ -156,6 +157,7 @@ export const FIELD_BALANCE: Record<keyof MazeConfig, FieldBalance> = {
   sprintControl: A('control', 0, 0, 0, 2, 0, 1, '相同倍率下，摇杆渐进/离体的触发方式改变腾挪与按键成本，实质影响机动表现。'),
 
   /* ------------------------------ 界面配置 ------------------------------ */
+  crosshairEnabled: A('interface', 0, 0, 1, 1, 0, 2, '准心只标出屏幕中心的视线方向，便于对准墙面标记与六自由度飞行，属于瞄准参照；不揭示地图或实体，不改变规则与移动能力。'),
   minimapEnabled: A('interface', 0, 0, 3, 0, 0, 0, '小地图是核心导航信息源，关闭它等于放弃地图辅助。'),
   minimapMode: A('interface', 0, 0, 3, 0, 0, 0, '全局式直接展示整张地图，相对罗盘式是决定性的信息优势。'),
   minimapRadius: A('interface', 0, 0, 2, 0, 0, 0, '罗盘半径决定身边可见的地图范围，实质改变侦察信息。'),

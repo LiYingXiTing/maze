@@ -97,6 +97,8 @@ export interface VisualConfig {
   floorColor: string
   viewBob: number
   fov: number
+  /** 触屏双指捏合 / 张开快速调整 FOV（55°–115°） */
+  pinchFovEnabled: boolean
 }
 
 /** 控制配置：视角手感与疾跑控制（灵敏度不计指纹；疾跑倍率与触发方式计入指纹） */
@@ -108,8 +110,10 @@ export interface ControlConfig {
   sprintControl: SprintControl
 }
 
-/** 界面配置：小地图与 HUD 辅助显示；评审均影响信息优势，计入指纹并在对局中锁定 */
+/** 界面配置：小地图与 HUD 辅助显示；小地图各项影响信息优势（计入指纹并在对局中锁定），准心为不计指纹的本机参照 */
 export interface InterfaceConfig {
+  /** 屏幕中心显示准心 */
+  crosshairEnabled: boolean
   minimapEnabled: boolean
   minimapMode: MinimapMode
   minimapRadius: number

@@ -92,6 +92,8 @@ export const DEFAULT_CONFIG: MazeConfig = {
   floorColor: '#17181d',
   viewBob: 32,
   fov: 78,
+  pinchFovEnabled: true,
+  crosshairEnabled: true,
   sprintMultiplier: 1.5,
   sprintControl: 'button',
   sensitivity: 1,
@@ -128,9 +130,9 @@ export const INTERFACE_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.int
 
 export const CATEGORY_META: { id: ConfigCategory; title: string; description: string }[] = [
   { id: 'world', title: '世界配置', description: '每个世界完整保存自己的生成、迷雾与玩法规则。其中的平衡相关项计入「一异即分」；雾团浓度/闪烁/染色与层内配色等观感项不计入。' },
-  { id: 'visual', title: '视觉', description: '配色、视野与视角摇晃。评审均属个体适配与观感项（不计入指纹），随时可改、游戏内实时生效。' },
+  { id: 'visual', title: '视觉', description: '配色、视野（含双指缩放快速调整）与视角摇晃。评审均属个体适配与观感项（不计入指纹），随时可改、游戏内实时生效。' },
   { id: 'control', title: '控制', description: '视角灵敏度属个体适配（不计指纹、随时可改）；疾跑倍率与触发方式影响机动优势，计入指纹并在对局中锁定。' },
-  { id: 'interface', title: '界面与小地图', description: '小地图的显示方式与逐实体开关。评审均影响信息优势（计入指纹），对局中锁定，开局前可在设置中调整。' },
+  { id: 'interface', title: '界面与小地图', description: '小地图的显示方式与逐实体开关均影响信息优势（计入指纹，对局中锁定）；准心只标出视线中心，属本机参照、不计指纹、可实时开关。' },
 ]
 
 export const CATEGORY_KEYS: Record<ConfigCategory, (keyof MazeConfig)[]> = BALANCE_KEYS_BY_CATEGORY
@@ -191,6 +193,7 @@ export function playerSettingsFromConfig(cfg: Partial<MazeConfig>): PlayerSettin
   const out: PlayerSettings = {
     visual: {
       fov: cfg.fov ?? DEFAULT_CONFIG.fov,
+      pinchFovEnabled: cfg.pinchFovEnabled ?? DEFAULT_CONFIG.pinchFovEnabled,
       viewBob: cfg.viewBob ?? DEFAULT_CONFIG.viewBob,
       wallColor: cfg.wallColor ?? DEFAULT_CONFIG.wallColor,
       skyColor: cfg.skyColor ?? DEFAULT_CONFIG.skyColor,
@@ -202,6 +205,7 @@ export function playerSettingsFromConfig(cfg: Partial<MazeConfig>): PlayerSettin
       sprintControl: cfg.sprintControl ?? DEFAULT_CONFIG.sprintControl,
     },
     interface: {
+      crosshairEnabled: cfg.crosshairEnabled ?? DEFAULT_CONFIG.crosshairEnabled,
       minimapEnabled: cfg.minimapEnabled ?? DEFAULT_CONFIG.minimapEnabled,
       minimapMode: cfg.minimapMode ?? DEFAULT_CONFIG.minimapMode,
       minimapRadius: cfg.minimapRadius ?? DEFAULT_CONFIG.minimapRadius,
@@ -600,6 +604,8 @@ export function finalizeConfig(input: MazeConfig): MazeConfig {
     floorColor: hex(src.floorColor, DEFAULT_CONFIG.floorColor),
     viewBob: clamp(Math.round(num(src.viewBob, DEFAULT_CONFIG.viewBob)), 0, 100),
     fov: clamp(Math.round(num(src.fov, DEFAULT_CONFIG.fov)), 55, 115),
+    pinchFovEnabled: src.pinchFovEnabled === undefined ? true : !!src.pinchFovEnabled,
+    crosshairEnabled: src.crosshairEnabled === undefined ? true : !!src.crosshairEnabled,
     sprintMultiplier: Math.round(clamp(num(src.sprintMultiplier, DEFAULT_CONFIG.sprintMultiplier), 1, 3) * 100) / 100,
     sprintControl: (['button', 'progressive', 'detach'] as SprintControl[]).includes(src.sprintControl) ? src.sprintControl : 'button',
     sensitivity: clampSensitivity(num(src.sensitivity, DEFAULT_CONFIG.sensitivity)),
@@ -1095,6 +1101,7 @@ export const VISUAL_SECTIONS: SectionMeta[] = [
     description: '画面配色、视野与视角摇晃。均经平衡评审判为个体适配/观感项，不计入指纹，随时可改并实时生效。',
     fields: [
       { key: 'fov', label: '视野 FOV', type: 'slider', min: 55, max: 115, step: 1, unit: '°' },
+      { key: 'pinchFovEnabled', label: '双指缩放调整 FOV', type: 'switch', help: '在画面上双指捏合 / 张开快速缩放视野（55°–115°）；仅触屏生效，本机项、随时可改并实时生效。' },
       { key: 'viewBob', label: '视角摇晃', type: 'slider', min: 0, max: 100, step: 1, help: '0 为关闭；六自由度玩法中自动关闭。' },
       { key: 'wallColor', label: '墙颜色', type: 'color' },
       { key: 'skyColor', label: '天空颜色', type: 'color' },
@@ -1128,6 +1135,14 @@ export const CONTROL_SECTIONS: SectionMeta[] = [
 ]
 
 export const INTERFACE_SECTIONS: SectionMeta[] = [
+  {
+    id: 'hud',
+    title: '准心',
+    description: '屏幕中心的视线参照，帮助对准墙面标记与飞行方向；不揭示地图或实体，经评审不计入「一异即分」指纹，可随时开关、实时生效。',
+    fields: [
+      { key: 'crosshairEnabled', label: '显示准心', type: 'switch', help: '对局中在画面中心显示一个小准心（本机显示项，不计指纹）。' },
+    ],
+  },
   {
     id: 'minimap',
     title: '小地图',
