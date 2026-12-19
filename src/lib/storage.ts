@@ -8,8 +8,8 @@ import {
   finalizeWorldConfig,
   fingerprintConfig,
   legacyFingerprintV2,
+  legacyFingerprintV3,
   migrateLegacyConfig,
-  worldConfigFromLegacyRun,
   MODE_ORDER,
   playerSettingsFromConfig,
   SENSITIVITY_MAX,
@@ -195,27 +195,47 @@ export function saveCurrentWorldId(id: string) {
 }
 
 /**
- * 把历史对局记录迁移到现行口径：
+ * 把历史对局记录迁移到现行口径（指纹 v4）：
  * - 配置补齐为新版字段（供记录页摘要展示）；
- * - 旧版指纹（整份配置 v2）改写为现行世界配置指纹，使其仍能与当前世界/准备页/首页最佳成绩匹配。
+ * - 旧版指纹 v2（整份 MazeConfig）或 v3（仅世界配置）改写为现行 v4 指纹，
+ *   使其仍能与当前世界 / 准备页 / 首页最佳成绩匹配。
+ *   v4 指纹 = 玩法 + 模式 + 插件 + 所有「影响平衡」的配置项（世界 + 玩家的平衡相关控制/界面项）。
+ * - 无法识别的记录保留原指纹，只补齐配置，避免误伤未知格式。
  */
 function migrateRunRecord(run: GameRun, worlds: World[]): GameRun {
   const full = finalizeConfig({ ...DEFAULT_CONFIG, ...migrateLegacyConfig(run.config ?? {}) } as MazeConfig)
-  // 旧版 MazeConfig 不含 sensitivity（当时在界面设置里），重算旧指纹时要还原成旧字段集合
-  const legacyCfg: Record<string, unknown> = { ...full }
-  delete legacyCfg.sensitivity
   const world = worlds.find((w) => w.id === run.worldId)
   const pluginsFp = pluginFingerprint(world?.plugins)
-  let used: string | null = null
-  if (legacyFingerprintV2(run.mode, run.sessionMode, legacyCfg as unknown as MazeConfig, '') === run.fingerprint) used = ''
-  else if (pluginsFp && legacyFingerprintV2(run.mode, run.sessionMode, legacyCfg as unknown as MazeConfig, pluginsFp) === run.fingerprint) used = pluginsFp
-  if (used === null) return { ...run, config: full }
-  const wcfg = worldConfigFromLegacyRun(run.config)
-  return {
-    ...run,
-    config: full,
-    fingerprint: fingerprintConfig(run.mode, run.sessionMode, wcfg, used),
+  const pluginCandidates = pluginsFp ? ['', pluginsFp] : ['']
+
+  // 已是 v4：指纹一致，直接补齐配置
+  for (const used of pluginCandidates) {
+    if (fingerprintConfig(run.mode, run.sessionMode, full, used) === run.fingerprint) {
+      return { ...run, config: full }
+    }
   }
+
+  // 旧版 v3：只取世界配置（分别尝试运行时的展开 layers 与自动参差 layers=null 两种形态）
+  const worldOfRun = worldConfigOf(full)
+  const v3Candidates: WorldConfig[] = [worldOfRun]
+  if (Array.isArray(worldOfRun.layers)) v3Candidates.push({ ...worldOfRun, layers: null })
+  for (const wcfg of v3Candidates) {
+    for (const used of pluginCandidates) {
+      if (legacyFingerprintV3(run.mode, run.sessionMode, wcfg, used) === run.fingerprint) {
+        return { ...run, config: full, fingerprint: fingerprintConfig(run.mode, run.sessionMode, full, used) }
+      }
+    }
+  }
+
+  // 旧版 v2：整份 MazeConfig（当时 sensitivity 在界面设置中，不属于 MazeConfig）
+  const legacyCfg: Record<string, unknown> = { ...full }
+  delete legacyCfg.sensitivity
+  for (const used of pluginCandidates) {
+    if (legacyFingerprintV2(run.mode, run.sessionMode, legacyCfg as unknown as MazeConfig, used) === run.fingerprint) {
+      return { ...run, config: full, fingerprint: fingerprintConfig(run.mode, run.sessionMode, full, used) }
+    }
+  }
+  return { ...run, config: full }
 }
 
 export function loadRuns(): GameRun[] {

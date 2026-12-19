@@ -33,7 +33,7 @@ import {
   estimateParSteps,
   featuresFor,
   fogSeverity,
-  playerFieldsOf,
+  localPlayerFieldsOf,
   maxChasersFor,
   scoreState,
   totalStages,
@@ -1999,13 +1999,14 @@ export class MazeEngine {
   }
 
   /**
-   * 游戏中随时更新非世界配置（视觉 / 控制 / 界面），立即生效。
-   * 世界配置不在此处修改：换世界配置需要基于世界配置另开一局。
+   * 游戏中随时更新「不影响平衡」的玩家配置（个体适配 / 观感项：灵敏度、FOV、配色、
+   * 视角摇晃、局部界面等），立即生效。世界配置与影响平衡的玩家配置（疾跑、小地图等）
+   * 在对局中锁定：前者需另开一局，后者需在开局前设定，故此处一律忽略。
    */
   applyLiveConfig(next: MazeConfig): boolean {
     if (this.finished) return false
     const cur = this.cfg
-    const player = playerFieldsOf(next)
+    const player = localPlayerFieldsOf(next)
     let changed = false
     for (const [k, v] of Object.entries(player)) {
       if ((cur as unknown as Record<string, unknown>)[k] !== v) {

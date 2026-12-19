@@ -26,7 +26,7 @@ export interface AppContextValue {
   currentWorld: World
   currentWorldId: string
   setCurrentWorldId: (id: string) => void
-  /** 非世界配置（视觉 / 控制 / 界面，玩家本机），随时可改、不参与世界指纹 */
+  /** 非世界配置（视觉 / 控制 / 界面，玩家本机）；其中影响平衡的项会按平衡评审计入指纹并在对局中锁定 */
   playerSettings: PlayerSettings
   updatePlayerSettings: (patch: DeepPartial<PlayerSettings>) => void
   resetPlayerSettings: () => void

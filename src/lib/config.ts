@@ -19,6 +19,16 @@ import type {
   VisualConfig,
   WorldConfig,
 } from './types'
+import {
+  BALANCE_KEYS_BY_CATEGORY,
+  FIELD_BALANCE,
+  LOCAL_KEYS,
+  RANKED_KEYS,
+  balanceVerdictOf,
+  categoryOfBalanceKey,
+  isRankedKey,
+  type ConfigCategory,
+} from './balance'
 import { clamp, hashString, lerp, makeRng, mixHex } from './utils'
 import {
   ALGORITHM_BY_ID,
@@ -106,47 +116,27 @@ export const DEFAULT_CONFIG: MazeConfig = {
   custom: { ...DEFAULT_CUSTOM },
 }
 
-/** 字段归属：世界配置 / 视觉 / 控制 / 界面 */
-export const WORLD_KEYS = [
-  'width', 'height', 'algorithm', 'algorithmParams',
-  'fogEnabled', 'fogEarlyDistance', 'fogMidDistance', 'fogLateDistance', 'fogDarkness', 'fogMistOpacity', 'fogPulse', 'fogTint',
-  'waypointsEnabled', 'waypointTeleportEnabled', 'waypointEraseLimit', 'playerTeleportEnabled',
-  'pacGhostCount', 'pacGhostStrength', 'escapeGhosts',
-  'layerCount', 'ladderDensity', 'layerVariation', 'layers',
-  'overlapStrandCount', 'overlapFear', 'sixdofWallHeight', 'infiniteNextCount', 'custom',
-] as const satisfies readonly (keyof MazeConfig)[]
-
-export const VISUAL_KEYS = ['fov', 'viewBob', 'wallColor', 'skyColor', 'floorColor'] as const satisfies readonly (keyof MazeConfig)[]
-
-export const CONTROL_KEYS = ['sensitivity', 'sprintMultiplier', 'sprintControl'] as const satisfies readonly (keyof MazeConfig)[]
-
-export const INTERFACE_KEYS = [
-  'minimapEnabled', 'minimapMode', 'minimapRadius', 'minimapShowBeans', 'minimapShowItems', 'minimapShowGhosts',
-  'minimapShowChasers', 'minimapShowLadders', 'minimapShowPlayers', 'minimapShowPrevious',
-  'minimapExploredOnly', 'minimapShowWaypoints', 'minimapTeleportEnabled',
-] as const satisfies readonly (keyof MazeConfig)[]
-
-export type ConfigCategory = 'world' | 'visual' | 'control' | 'interface'
+/**
+ * 字段归属：世界配置 / 视觉 / 控制 / 界面。
+ * 归属只表示存储位置与编辑入口，不决定是否计入「一异即分」；
+ * 是否计入由 balance.ts 的平衡度评审（FIELD_BALANCE）决定。
+ */
+export const WORLD_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.world
+export const VISUAL_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.visual
+export const CONTROL_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.control
+export const INTERFACE_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.interface
 
 export const CATEGORY_META: { id: ConfigCategory; title: string; description: string }[] = [
-  { id: 'world', title: '世界配置', description: '每个世界完整保存自己的生成、迷雾与玩法规则；只有世界配置参与「一异即分」。' },
-  { id: 'visual', title: '视觉', description: '配色、视野与视角摇晃。随时可改，不影响世界指纹与成绩赛道。' },
-  { id: 'control', title: '控制', description: '视角灵敏度与疾跑控制方式。随时可改，游戏内外均可调整。' },
-  { id: 'interface', title: '界面与小地图', description: '小地图的显示方式与逐实体开关。随时可改，不参与世界指纹。' },
+  { id: 'world', title: '世界配置', description: '每个世界完整保存自己的生成、迷雾与玩法规则。其中的平衡相关项计入「一异即分」；雾团浓度/闪烁/染色与层内配色等观感项不计入。' },
+  { id: 'visual', title: '视觉', description: '配色、视野与视角摇晃。评审均属个体适配与观感项（不计入指纹），随时可改、游戏内实时生效。' },
+  { id: 'control', title: '控制', description: '视角灵敏度属个体适配（不计指纹、随时可改）；疾跑倍率与触发方式影响机动优势，计入指纹并在对局中锁定。' },
+  { id: 'interface', title: '界面与小地图', description: '小地图的显示方式与逐实体开关。评审均影响信息优势（计入指纹），对局中锁定，开局前可在设置中调整。' },
 ]
 
-export const CATEGORY_KEYS: Record<ConfigCategory, readonly (keyof MazeConfig)[]> = {
-  world: WORLD_KEYS,
-  visual: VISUAL_KEYS,
-  control: CONTROL_KEYS,
-  interface: INTERFACE_KEYS,
-}
+export const CATEGORY_KEYS: Record<ConfigCategory, (keyof MazeConfig)[]> = BALANCE_KEYS_BY_CATEGORY
 
 export function categoryOfKey(key: keyof MazeConfig): ConfigCategory {
-  if ((WORLD_KEYS as readonly string[]).includes(key)) return 'world'
-  if ((VISUAL_KEYS as readonly string[]).includes(key)) return 'visual'
-  if ((CONTROL_KEYS as readonly string[]).includes(key)) return 'control'
-  return 'interface'
+  return categoryOfBalanceKey(key)
 }
 
 export function worldConfigOf(cfg: Partial<MazeConfig> | Partial<WorldConfig>): WorldConfig {
@@ -161,6 +151,40 @@ export function playerFieldsOf(cfg: Partial<MazeConfig>): VisualConfig & Omit<Co
     out[k] = cfg[k]
   }
   return out as unknown as VisualConfig & Omit<ControlConfig, 'sensitivity'> & InterfaceConfig
+}
+
+/** 玩家配置中不计入指纹的字段（视觉 / 控制 / 界面里的个体适配与观感项），可随时实时修改 */
+export function localPlayerFieldsOf(cfg: Partial<MazeConfig>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const k of LOCAL_KEYS) {
+    if (FIELD_BALANCE[k].category === 'world') continue
+    out[k] = (cfg as Record<string, unknown>)[k]
+  }
+  return out as unknown as Record<string, unknown>
+}
+
+/** 玩家配置中计入指纹的字段（影响平衡的控制与界面项） */
+export function rankedPlayerKeys(): (keyof MazeConfig)[] {
+  return RANKED_KEYS.filter((k) => FIELD_BALANCE[k].category !== 'world')
+}
+
+/**
+ * 用 source 中的「影响平衡的玩家配置」覆盖 base 的对应字段（其余保留 base）。
+ * 联机时用来让所有玩家在本局采用房主下发的平衡相关玩家配置，保证同局同赛道。
+ */
+export function applyRankedPlayerSettings(base: PlayerSettings, source: Partial<MazeConfig>): PlayerSettings {
+  const out: PlayerSettings = {
+    visual: { ...base.visual },
+    control: { ...base.control },
+    interface: { ...base.interface },
+  }
+  for (const k of rankedPlayerKeys()) {
+    const v = (source as Record<string, unknown>)[k]
+    if (v === undefined) continue
+    const cat = FIELD_BALANCE[k].category as Exclude<ConfigCategory, 'world'>
+    ;(out[cat] as unknown as Record<string, unknown>)[k] = v
+  }
+  return out
 }
 
 export function playerSettingsFromConfig(cfg: Partial<MazeConfig>): PlayerSettings {
@@ -207,6 +231,9 @@ export const ALGORITHM_LABELS: Record<AlgorithmId, string> = Object.fromEntries(
 ) as Record<AlgorithmId, string>
 
 export const ALGORITHM_IDS: AlgorithmId[] = ALGORITHM_SPECS.map((sp) => sp.id)
+
+export type { ConfigCategory, BalanceAngleId, BalanceScore, FieldBalance } from './balance'
+export { BALANCE_ANGLES, BALANCE_THRESHOLD, FIELD_BALANCE, RANKED_KEYS, LOCAL_KEYS, balanceVerdictOf, isRankedKey, scoreBalance } from './balance'
 
 export { ALGORITHM_BY_ID, ALGORITHM_SPECS, defaultAlgorithmParams, normalizeAlgorithmParams, sanitizeAlgorithmParams }
 
@@ -657,7 +684,7 @@ export function finalizePlayerSettings(input?: Partial<PlayerSettings> | Partial
 export function combineConfig(world: WorldConfig, player: PlayerSettings): MazeConfig {
   const flat: Record<string, unknown> = { ...DEFAULT_CONFIG }
   const w = worldConfigOf(world)
-  for (const k of WORLD_KEYS) flat[k] = w[k]
+  for (const k of WORLD_KEYS) flat[k] = (w as unknown as Record<string, unknown>)[k as string]
   Object.assign(flat, player.visual, player.control, player.interface)
   return finalizeConfig(flat as unknown as MazeConfig)
 }
@@ -674,15 +701,48 @@ export function canonicalize(value: unknown): string {
 }
 
 /**
- * 配置指纹（一异即分）：只取玩法、对局模式、世界配置与插件。
- * 视觉 / 控制 / 界面配置不参与，可随时修改而不产生新赛道。
+ * 归一化用于指纹的 layers：若逐层宽高与自动派生完全一致（或未指定），视为自动参差 null；
+ * 否则只保留每层宽高（层内配色属于观感项，不参与指纹）。
  */
-export function fingerprintConfig(mode: ModeId, sessionMode: SessionMode, cfg: WorldConfig | MazeConfig, pluginFingerprint = ''): string {
+function normalizeRankedLayers(cfg: Partial<MazeConfig>): { width: number; height: number }[] | null {
+  const raw = cfg.layers
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  const merged = { ...DEFAULT_CONFIG, ...cfg } as MazeConfig
+  const auto = deriveLayers(merged)
+  const dims = raw.map((l) => ({ width: l.width, height: l.height }))
+  const same = dims.length === auto.length && dims.every((l, i) => l.width === auto[i].width && l.height === auto[i].height)
+  return same ? null : dims
+}
+
+/**
+ * 从合并配置中投影出「计入一异即分」的字段集合：
+ * 所有经平衡度评审判定为 rank 的字段（世界配置 + 玩家配置中的平衡相关项），
+ * 与配置分类无关；观感 / 个体适配字段（LOCAL_KEYS）不参与。
+ */
+export function rankedConfigOf(cfg: Partial<MazeConfig> | WorldConfig): Record<string, unknown> {
+  const src = cfg as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const k of RANKED_KEYS) {
+    if (k === 'layers') {
+      out.layers = normalizeRankedLayers(src as Partial<MazeConfig>)
+      continue
+    }
+    out[k] = src[k]
+  }
+  return out
+}
+
+/**
+ * 配置指纹（一异即分）：取玩法、对局模式、插件，以及所有经平衡评审判定为「影响平衡」的配置项
+ * （可来自世界配置，也可来自玩家控制 / 界面配置）。非平衡项（灵敏度、视野、配色、视角摇晃、
+ * 雾气观感等）不参与，可随时修改而不产生新赛道。
+ */
+export function fingerprintConfig(mode: ModeId, sessionMode: SessionMode, cfg: MazeConfig, pluginFingerprint = ''): string {
   const canonical = canonicalize({
-    v: 3,
+    v: 4,
     mode,
     session: sessionMode,
-    cfg: worldConfigOf(cfg),
+    cfg: rankedConfigOf(cfg),
     plugins: pluginFingerprint,
   })
   const a = hashString(canonical)
@@ -690,10 +750,7 @@ export function fingerprintConfig(mode: ModeId, sessionMode: SessionMode, cfg: W
   return (a.toString(16).padStart(14, '0') + b.toString(16).padStart(14, '0')).slice(0, 20)
 }
 
-/**
- * 旧版指纹（整份 MazeConfig + v2 盐）：仅用于识别并迁移历史对局记录。
- * 现行指纹只取世界配置，见 fingerprintConfig。
- */
+/** 旧版指纹 v2（整份 MazeConfig）：仅用于识别并迁移历史对局记录。 */
 export function legacyFingerprintV2(mode: ModeId, sessionMode: SessionMode, cfg: MazeConfig, pluginFingerprint = ''): string {
   const canonical = canonicalize({
     v: 2,
@@ -707,16 +764,22 @@ export function legacyFingerprintV2(mode: ModeId, sessionMode: SessionMode, cfg:
   return (a.toString(16).padStart(14, '0') + b.toString(16).padStart(14, '0')).slice(0, 20)
 }
 
-/** 从旧版对局存档里的整份配置还原世界配置（自动派生的逐层规格归一回 null，与现行世界配置一致） */
-export function worldConfigFromLegacyRun(cfg: Partial<MazeConfig> | null | undefined): WorldConfig {
-  const full = finalizeConfig({ ...DEFAULT_CONFIG, ...migrateLegacyConfig(cfg ?? {}) } as MazeConfig)
-  const w = worldConfigOf(full)
-  if (Array.isArray(w.layers)) {
-    const auto = deriveLayers(full)
-    const same = w.layers.length === auto.length && w.layers.every((l, i) => l.width === auto[i].width && l.height === auto[i].height)
-    if (same) w.layers = null
-  }
-  return w
+/** 旧版指纹 v3（仅世界配置）：仅用于识别并迁移历史对局记录。 */
+export function legacyFingerprintV3(mode: ModeId, sessionMode: SessionMode, worldCfg: WorldConfig, pluginFingerprint = ''): string {
+  const canonical = canonicalize({
+    v: 3,
+    mode,
+    session: sessionMode,
+    cfg: worldConfigOf(worldCfg),
+    plugins: pluginFingerprint,
+  })
+  const a = hashString(canonical)
+  const b = hashString(canonical + ':salt')
+  return (a.toString(16).padStart(14, '0') + b.toString(16).padStart(14, '0')).slice(0, 20)
+}
+
+export function balanceVerdict(key: keyof MazeConfig) {
+  return balanceVerdictOf(key)
 }
 
 /* ------------------------------------------------------------------ */
@@ -946,7 +1009,7 @@ export const WORLD_SECTIONS: SectionMeta[] = [
   {
     id: 'fog',
     title: '迷雾',
-    description: '迷雾拆成多个维度：三段能见距离、后段压暗、雾团浓度、闪烁与染色，互不牵连。',
+    description: '迷雾拆成多个维度：三段能见距离、后段压暗、雾团浓度、闪烁与染色，互不牵连。前五项影响辨路/规则并计入指纹；雾团浓度、闪烁与染色仅影响观感，不计入。',
     fields: [
       { key: 'fogEnabled', label: '启用迷雾', type: 'switch', help: '关闭后全程能见度拉满，竞赛模式中会扣除「无险可依」的分。' },
       { key: 'fogEarlyDistance', label: '初段能见距离', type: 'slider', min: 6, max: 160, step: 1, unit: '格', help: '开局初段，薄雾蒙住远处，靠提灯辨认近处转角。', showIf: (c) => c.fogEnabled },
@@ -994,7 +1057,7 @@ export const WORLD_SECTIONS: SectionMeta[] = [
   {
     id: 'layers',
     title: '多层高塔',
-    description: '每层都是独立迷宫，梯子把相邻两层连在一起。',
+    description: '每层都是独立迷宫，梯子把相邻两层连在一起。宽高参与生成并计入指纹；层内配色只影响观感。',
     fields: [
       { key: 'layerCount', label: '层数', type: 'slider', min: 2, max: 6, step: 1, unit: '层' },
       { key: 'ladderDensity', label: '梯子密度', type: 'slider', min: 0.5, max: 8, step: 0.5, unit: '/百格' },
@@ -1029,7 +1092,7 @@ export const VISUAL_SECTIONS: SectionMeta[] = [
   {
     id: 'visual',
     title: '视觉与视角',
-    description: '画面配色、视野与视角摇晃。属于玩家视觉配置，随时可改，不影响世界指纹与成绩赛道。',
+    description: '画面配色、视野与视角摇晃。均经平衡评审判为个体适配/观感项，不计入指纹，随时可改并实时生效。',
     fields: [
       { key: 'fov', label: '视野 FOV', type: 'slider', min: 55, max: 115, step: 1, unit: '°' },
       { key: 'viewBob', label: '视角摇晃', type: 'slider', min: 0, max: 100, step: 1, help: '0 为关闭；六自由度玩法中自动关闭。' },
@@ -1044,7 +1107,7 @@ export const CONTROL_SECTIONS: SectionMeta[] = [
   {
     id: 'control',
     title: '控制与疾跑',
-    description: '视角灵敏度、疾跑速度倍率与触发方式。属于玩家控制配置，游戏内外都可随时修改。',
+    description: '视角灵敏度属个体适配，不计指纹、随时可改；疾跑倍率与触发方式影响机动优势，计入指纹并在对局中锁定。',
     fields: [
       { key: 'sensitivity', label: '视角灵敏度', type: 'slider', min: SENSITIVITY_MIN, max: SENSITIVITY_MAX, step: 0.05, unit: '×', help: '鼠标与触屏共用；触屏拖动额外 ×1.25。' },
       { key: 'sprintMultiplier', label: '疾跑速度倍率', type: 'slider', min: 1, max: 3, step: 0.05, unit: '×', help: '1 表示关闭疾跑。' },
@@ -1068,7 +1131,7 @@ export const INTERFACE_SECTIONS: SectionMeta[] = [
   {
     id: 'minimap',
     title: '小地图',
-    description: '罗盘式只显示身边一圈，全局式显示整张地图。每种实体都可以单独决定是否显示；属于玩家界面配置。',
+    description: '罗盘式只显示身边一圈，全局式显示整张地图。每种实体都可以单独决定是否显示；均影响信息优势，计入「一异即分」指纹，对局中锁定。',
     fields: [
       { key: 'minimapEnabled', label: '启用小地图', type: 'switch' },
       { key: 'minimapMode', label: '显示模式', type: 'segmented', options: [{ value: 'compass', label: '罗盘式' }, { value: 'global', label: '全局式' }], showIf: (c) => c.minimapEnabled },
@@ -1091,7 +1154,7 @@ export const CONFIG_SECTIONS: SectionMeta[] = [...WORLD_SECTIONS, ...VISUAL_SECT
 
 export const SECTION_MAP: Record<string, SectionMeta> = Object.fromEntries(CONFIG_SECTIONS.map((s) => [s.id, s]))
 
-/** 某个玩法下世界配置可见的区块（视觉 / 控制 / 界面属于玩家配置，不参与世界指纹） */
+/** 某个玩法下世界配置可见的区块（视觉 / 控制 / 界面属于玩家配置，在设置页单独展示） */
 export function visibleSectionIds(mode: ModeId, cfg: MazeConfig): string[] {
   const ids = ['maze', 'fog', 'waypoints', 'coop']
   switch (mode) {

@@ -52,7 +52,7 @@ export interface CustomFeatures {
 
 /**
  * 世界配置：只看这个世界本身——生成、迷雾、玩法元素与规则。
- * 只有世界配置参与「一异即分」指纹；世界完整保存自己的世界配置。
+ * 归属只表示存储与编辑位置；是否计入「一异即分」由 balance.ts 的平衡度评审决定。
  */
 export interface WorldConfig {
   width: number
@@ -90,7 +90,7 @@ export interface WorldConfig {
   custom: CustomFeatures
 }
 
-/** 视觉配置：画面呈现，独立于世界保存，可随时调整且不改变世界指纹 */
+/** 视觉配置：画面呈现，独立于世界保存；评审均为个体适配/观感项，不计入指纹、可随时调整 */
 export interface VisualConfig {
   wallColor: string
   skyColor: string
@@ -99,7 +99,7 @@ export interface VisualConfig {
   fov: number
 }
 
-/** 控制配置：视角手感与疾跑控制 */
+/** 控制配置：视角手感与疾跑控制（灵敏度不计指纹；疾跑倍率与触发方式计入指纹） */
 export interface ControlConfig {
   /** 视角灵敏度倍率（基准 ×1.00） */
   sensitivity: number
@@ -108,7 +108,7 @@ export interface ControlConfig {
   sprintControl: SprintControl
 }
 
-/** 界面配置：小地图与 HUD 辅助显示 */
+/** 界面配置：小地图与 HUD 辅助显示；评审均影响信息优势，计入指纹并在对局中锁定 */
 export interface InterfaceConfig {
   minimapEnabled: boolean
   minimapMode: MinimapMode
