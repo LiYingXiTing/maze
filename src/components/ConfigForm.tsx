@@ -63,7 +63,7 @@ function NumberField({
   }
   return (
     <div className="flex items-center gap-1">
-      <Button variant="outline" size="icon-sm" disabled={disabled || value <= min} onClick={() => bump(-1)} aria-label="减少" className="size-7 shrink-0">
+      <Button variant="outline" size="icon-sm" disabled={disabled || value <= min} onClick={() => bump(-1)} aria-label="减少" className="size-11 shrink-0 sm:size-7">
         <Minus className="size-3.5" />
       </Button>
       <div className="relative">
@@ -75,11 +75,11 @@ function NumberField({
           onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ''))}
           onBlur={(e) => { setFocused(false); commit(e.target.value) }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-          className={cn('h-7 w-[76px] text-center tabular', unit && 'pr-6')}
+          className={cn('h-11 w-[64px] text-center tabular sm:h-7 sm:w-[76px]', unit && 'pr-6')}
         />
         {unit && <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px] text-muted-foreground">{unit}</span>}
       </div>
-      <Button variant="outline" size="icon-sm" disabled={disabled || value >= max} onClick={() => bump(1)} aria-label="增加" className="size-7 shrink-0">
+      <Button variant="outline" size="icon-sm" disabled={disabled || value >= max} onClick={() => bump(1)} aria-label="增加" className="size-11 shrink-0 sm:size-7">
         <Plus className="size-3.5" />
       </Button>
     </div>
@@ -103,7 +103,7 @@ function ColorField({ value, onChange, disabled }: { value: string; onChange: (v
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="color-input size-7 shrink-0 cursor-pointer rounded-md"
+        className="color-input size-11 shrink-0 cursor-pointer rounded-md sm:size-7"
         aria-label="选择颜色"
       />
       <Input
@@ -113,7 +113,7 @@ function ColorField({ value, onChange, disabled }: { value: string; onChange: (v
         onChange={(e) => setText(e.target.value.toUpperCase())}
         onBlur={(e) => { setFocused(false); commit(e.target.value) }}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-        className="h-7 w-[86px] font-mono text-[11px] tracking-wide"
+        className="h-11 w-[86px] font-mono text-[11px] tracking-wide sm:h-7"
         maxLength={7}
       />
     </div>
@@ -280,7 +280,7 @@ function LayersEditor({
                         {own && (
                           <button
                             type="button" disabled={disabled} onClick={() => toggleColor(i, key)}
-                            className="rounded p-0.5 text-muted-foreground hover:text-foreground" title="恢复继承基础配色"
+                            className="grid size-8 place-items-center rounded text-muted-foreground" title="恢复继承基础配色"
                           >
                             <RotateCcw className="size-3" />
                           </button>
@@ -361,7 +361,7 @@ function CustomEditor({
             {overridden ? '本世界的元素组合已单独设定。' : '当前沿用全局的元素组合。'}切换任意开关即覆盖全局。
           </span>
           {overridden && (
-            <Button variant="ghost" size="xs" onClick={onReset}><RotateCcw /> 恢复继承</Button>
+            <Button variant="ghost" size="xs" onClick={onReset} className="h-11 sm:h-8"><RotateCcw /> 恢复继承</Button>
           )}
         </div>
       )}
@@ -452,7 +452,7 @@ function FieldRow({
       <button
         type="button"
         onClick={() => onChange(key, undefined)}
-        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className="relative inline-flex h-8 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] active:bg-accent"
         title="清除本世界的覆盖，重新沿用全局配置"
       >
         <RotateCcw className="size-3" /> 恢复继承
@@ -642,7 +642,7 @@ export function ConfigForm({
     <div className="space-y-2.5">
       {list.length > 1 && allowCollapse && (
         <div className="flex justify-end">
-          <Button variant="ghost" size="xs" onClick={toggleAll} className="text-muted-foreground">
+          <Button variant="ghost" size="xs" onClick={toggleAll} className="h-11 text-muted-foreground sm:h-8">
             <ChevronDown className={cn('size-3.5 transition-transform', allOpen && 'rotate-180')} />
             {allOpen ? '全部收起' : '全部展开'}
           </Button>

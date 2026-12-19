@@ -144,7 +144,8 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
       actions={
         <>
           {dirty && <span className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:inline-flex"><span className="size-1.5 rounded-full bg-[#f2a65a]" />未保存</span>}
-          <Button size="sm" onClick={handleSave}><Save className="size-3.5" />{isNew ? '创建世界' : '保存'}</Button>
+          {/* 手机上底部已有唯一主操作，顶栏重复按钮只在桌面出现 */}
+          <Button size="sm" onClick={handleSave} className="hidden sm:inline-flex"><Save className="size-3.5" />{isNew ? '创建世界' : '保存'}</Button>
         </>
       }
       footer={
@@ -197,7 +198,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
                       type="button"
                       onClick={() => setDraft((d) => ({ ...d, icon: key }))}
                       className={cn(
-                        'grid size-9 place-items-center rounded-lg border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                        'grid size-11 place-items-center rounded-lg border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
                         draft.icon === key ? 'border-foreground/35 bg-accent text-foreground' : 'border-transparent bg-muted/40 text-muted-foreground hover:bg-accent/60 hover:text-foreground',
                       )}
                       aria-label={`图标 ${key}`}
