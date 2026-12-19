@@ -273,18 +273,17 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
       )}
 
       {tab === 'config' && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_312px] lg:items-start">
+        <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_248px]">
           <div className="min-w-0 space-y-4">
-            <div className="rounded-[3px] border bg-card/65 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Database className="size-4 text-[#f2a65a]" />全局配置</h2>
-                  <p className="mt-1.5 max-w-2xl text-[12px] leading-relaxed text-muted-foreground">
-                    全局配置是每个世界的兜底值，<b className="font-medium text-foreground/80">仅当世界某一项明确为「沿用全局」时才生效</b>。世界一旦覆盖了某项，之后全局怎么改都不会影响它。
-                  </p>
-                </div>
-                {dirty && <Badge variant="brand" className="shrink-0 font-normal"><span className="size-1.5 rounded-full bg-[#f2a65a]" />有未保存修改</Badge>}
-              </div>
+            <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-2.5">
+              <p className="max-w-[640px] text-[11.5px] leading-relaxed text-muted-foreground">
+                每个世界的兜底值：<b className="font-medium text-foreground/75">只有世界标着「继承」的字段才会跟随它</b>，被覆盖过的字段改全局也不受影响。
+              </p>
+              {dirty && (
+                <span className="shrink-0 inline-flex items-center gap-1.5 text-[10.5px] text-[var(--ember)]">
+                  <span className="size-1.5 rounded-full bg-[var(--ember)]" />未保存
+                </span>
+              )}
             </div>
             <ConfigForm
               mode="custom"
@@ -293,9 +292,10 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
               onChange={setDraftField}
               sections={CONFIG_SECTIONS}
               defaultOpen={['maze', 'visual']}
+              sectionLayout="chips"
             />
           </div>
-          <aside className="min-w-0 space-y-3 lg:sticky lg:top-5">
+          <aside className="min-w-0 space-y-3 wide:sticky wide:top-0">
             <div className="rounded-[3px] border bg-card/65 p-3.5">
               <div className="text-[12px] font-medium">当前全局值速览</div>
               <div className="mt-2.5 grid grid-cols-2 gap-2">
