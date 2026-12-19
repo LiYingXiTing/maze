@@ -51,6 +51,8 @@ export interface EngineCallbacks {
   onFinish: (r: EngineResult) => void
   onEvent: (e: EngineEvent) => void
   onAction: (a: EngineAction) => void
+  /** 触屏双指捏合调整 FOV 时通知上层，把新的 fov 写入玩家视觉配置 */
+  onFovChange?: (fov: number) => void
 }
 
 export type EngineAction = 'pause' | 'mark' | 'waypointTeleport' | 'teleFixed'
@@ -321,6 +323,7 @@ const VERT = WALL_HEIGHT / 3
 const EYE_HEIGHT = 1.62 * VERT
 /** 触屏拖动视角相对鼠标的倍率（参考 v0.5.1 的触屏 ×1.2 加成） */
 const TOUCH_LOOK_SCALE = 1.25
+const pinchIdMatch = (pinch: { a: number; b: number }, id: number) => pinch.a === id || pinch.b === id
 const SIXDOF_MIN_Y = 0.34
 const ARROW_SYMBOLS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖']
 export const MARK_SYMBOLS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', ...ARROW_SYMBOLS]
@@ -692,6 +695,11 @@ export class MazeEngine {
   private pointerLocked = false
   private mouseDrag: { active: boolean; x: number; y: number; moved: number; id: number } | null = null
   private touchLook: { id: number; x: number; y: number } | null = null
+  /** 当前按在画面上的全部触控点（支持移动时用另一根手指环顾 / 点击 HUD / 双指捏合） */
+  private touchPointers = new Map<number, { x: number; y: number }>()
+  /** 双指捏合调 FOV 的基线：两指 id、起始间距与起始 FOV */
+  private pinch: { a: number; b: number; startDist: number; startFov: number } | null = null
+  private pendingFovNotify: number | null = null
   private resizeObserver: ResizeObserver | null = null
   private fogState = { phase: 1, strength: 0, darkness: 0, near: 0, far: 300 }
   private cachedAimedWall: WallFace | null = null
@@ -1874,6 +1882,75 @@ export class MazeEngine {
     }
   }
 
+  private clearTouchPointers() {
+    this.touchPointers.clear()
+    this.touchLook = null
+    this.pinch = null
+  }
+
+  private beginPinch() {
+    const ids = [...this.touchPointers.keys()]
+    if (ids.length < 2) { this.pinch = null; return }
+    const a = ids[0]
+    const b = ids[1]
+    const pa = this.touchPointers.get(a)!
+    const pb = this.touchPointers.get(b)!
+    this.pinch = {
+      a, b,
+      startDist: Math.max(1, Math.hypot(pa.x - pb.x, pa.y - pb.y)),
+      startFov: this.cfg.fov,
+    }
+    this.touchLook = null
+  }
+
+  /**
+   * 根据当前落在画面上的触控点数重新决定手势：
+   * 单指 → 环顾；双指且开启「双指缩放调整 FOV」→ 捏合缩放；关闭该开关时多指仍由首指环顾。
+   */
+  private refreshTouchMode() {
+    const ids = [...this.touchPointers.keys()]
+    if (ids.length === 0) {
+      this.touchLook = null
+      this.pinch = null
+      return
+    }
+    if (ids.length === 1) {
+      this.pinch = null
+      const id = ids[0]
+      const p = this.touchPointers.get(id)!
+      if (!this.touchLook || this.touchLook.id !== id) this.touchLook = { id, x: p.x, y: p.y }
+      return
+    }
+    if (this.cfg.pinchFovEnabled) {
+      const a = ids[0]
+      const b = ids[1]
+      if (!this.pinch || this.pinch.a !== a || this.pinch.b !== b) this.beginPinch()
+      this.touchLook = null
+    } else {
+      this.pinch = null
+      if (!this.touchLook || !this.touchPointers.has(this.touchLook.id)) {
+        const id = ids[0]
+        const p = this.touchPointers.get(id)!
+        this.touchLook = { id, x: p.x, y: p.y }
+      }
+    }
+  }
+
+  private updatePinch() {
+    const pinch = this.pinch
+    if (!pinch || !this.cfg.pinchFovEnabled) return
+    const pa = this.touchPointers.get(pinch.a)
+    const pb = this.touchPointers.get(pinch.b)
+    if (!pa || !pb) return
+    const dist = Math.hypot(pa.x - pb.x, pa.y - pb.y)
+    if (dist < 4) return
+    // 双指张开（距离变远）→ 视野收窄（放大画面）；捏合（距离变近）→ 视野加宽（看到更多）
+    const next = clamp(Math.round(pinch.startFov * (pinch.startDist / dist)), 55, 115)
+    if (next === this.cfg.fov) return
+    this.cfg.fov = next
+    this.pendingFovNotify = next
+  }
+
   private onCanvasPointerDown = (e: PointerEvent) => {
     if (this.paused || this.modalPaused || this.finished || !this.started) return
     if (e.pointerType === 'mouse') {
@@ -1881,8 +1958,9 @@ export class MazeEngine {
       this.mouseDrag = { active: true, x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId }
       try { this.canvas.setPointerCapture(e.pointerId) } catch { /* noop */ }
     } else {
-      this.touchLook = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      this.touchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
       try { this.canvas.setPointerCapture(e.pointerId) } catch { /* noop */ }
+      this.refreshTouchMode()
     }
   }
 
@@ -1900,11 +1978,20 @@ export class MazeEngine {
       d.x = e.clientX; d.y = e.clientY
       d.moved += Math.abs(dx) + Math.abs(dy)
       this.applyLook(dx, dy)
-    } else if (this.touchLook && this.touchLook.id === e.pointerId) {
-      const dx = e.clientX - this.touchLook.x
-      const dy = e.clientY - this.touchLook.y
-      this.touchLook.x = e.clientX; this.touchLook.y = e.clientY
-      this.applyLook(dx * TOUCH_LOOK_SCALE, dy * TOUCH_LOOK_SCALE)
+    } else {
+      const p = this.touchPointers.get(e.pointerId)
+      if (!p) return
+      p.x = e.clientX; p.y = e.clientY
+      if (this.pinch && (pinchIdMatch(this.pinch, e.pointerId))) {
+        this.updatePinch()
+        return
+      }
+      if (this.touchLook && this.touchLook.id === e.pointerId) {
+        const dx = e.clientX - this.touchLook.x
+        const dy = e.clientY - this.touchLook.y
+        this.touchLook.x = e.clientX; this.touchLook.y = e.clientY
+        this.applyLook(dx * TOUCH_LOOK_SCALE, dy * TOUCH_LOOK_SCALE)
+      }
     }
   }
 
@@ -1915,8 +2002,9 @@ export class MazeEngine {
       if (d && d.moved < 4 && !this.pointerLocked && !this.paused && !this.modalPaused && !this.finished && e.type === 'pointerup') {
         this.requestPointerLock()
       }
-    } else if (this.touchLook && this.touchLook.id === e.pointerId) {
-      this.touchLook = null
+    } else {
+      if (!this.touchPointers.delete(e.pointerId)) return
+      this.refreshTouchMode()
     }
   }
 
@@ -1980,6 +2068,7 @@ export class MazeEngine {
     this.virtualMove.x = 0
     this.virtualMove.y = 0
     if (v) {
+      this.clearTouchPointers()
       this.exitPointerLock()
     }
     this.pushSnapshot(true)
@@ -1991,6 +2080,7 @@ export class MazeEngine {
       this.keys.clear()
       this.virtualMove.x = 0
       this.virtualMove.y = 0
+      this.clearTouchPointers()
     }
   }
 
@@ -2018,6 +2108,7 @@ export class MazeEngine {
     if (sens !== this.sensitivity) { this.sensitivity = sens; changed = true }
     if (this.cfg.sprintControl !== 'button' || this.cfg.sprintMultiplier <= 1) this.sprintToggle = false
     if (!changed) return false
+    if (this.touchPointers.size > 0) this.refreshTouchMode()
     this.applyLayerPalette()
     this.updateFog(0)
     this.pushSnapshot(true)
@@ -2047,6 +2138,11 @@ export class MazeEngine {
     const running = this.started && !this.paused && !this.modalPaused && !this.finished
     if (running) this.simulate(dtReal)
     this.updateVisuals(dtReal)
+    if (this.pendingFovNotify !== null) {
+      const fov = this.pendingFovNotify
+      this.pendingFovNotify = null
+      this.callbacks.onFovChange?.(fov)
+    }
     this.renderer.render(this.scene, this.camera)
     if (this.started && now - this.lastSnapshotAt > 90) {
       this.lastSnapshotAt = now
@@ -3382,6 +3478,7 @@ export class MazeEngine {
   private finishRun(success: boolean, reason?: string) {
     if (this.finished) return
     this.finished = true
+    this.clearTouchPointers()
     this.status = success ? 'finished' : 'failed'
     this.timerStarted = true
     this.stats.timeMs = this.elapsedMs
@@ -3688,6 +3785,7 @@ export class MazeEngine {
   dispose() {
     if (this.disposed) return
     this.disposed = true
+    this.clearTouchPointers()
     cancelAnimationFrame(this.raf)
     this.unbindEvents()
     this.exitPointerLock()

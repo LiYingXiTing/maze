@@ -537,8 +537,12 @@ export function GameMinimap({ snap, cfg, className, pickMode = false, onPick, on
     return () => ro?.disconnect()
   }, [snap, cfg, pickMode])
 
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  // 用 pointerdown 而非 click：一根手指按住摇杆 / 拖动视角时，第二根手指点小地图不会被浏览器吞掉点击
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!interactive) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (e.pointerType !== 'mouse') e.preventDefault()
+    e.stopPropagation()
     const c = canvasRef.current
     if (!c) return
     const rect = c.getBoundingClientRect()
@@ -600,10 +604,10 @@ export function GameMinimap({ snap, cfg, className, pickMode = false, onPick, on
   return (
     <canvas
       ref={canvasRef}
-      onClick={handleClick}
+      onPointerDown={handlePointerDown}
       aria-label="小地图"
       className={className}
-      style={{ cursor: interactive ? (pickMode ? 'crosshair' : 'pointer') : undefined }}
+      style={{ cursor: interactive ? (pickMode ? 'crosshair' : 'pointer') : undefined, touchAction: interactive ? 'none' : undefined }}
     />
   )
 }

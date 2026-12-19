@@ -24,6 +24,28 @@ import { useClearToasts, useToast } from '@/components/ui/toast'
 
 type Features = ReturnType<typeof featuresFor>
 
+/**
+ * 对局内操作按钮的按压处理：
+ * 触屏多点触控下，当一根手指按住摇杆 / 拖动画面时，浏览器不会为第二根手指合成的 tap 派发 click。
+ * 因此所有对局中需要随时可点的按钮都改为在 pointerdown 立即触发；
+ * 鼠标与键盘（click.detail === 0）仍走正常路径，指针产生的后续 click 会被忽略，避免重复触发。
+ */
+function pressProps(onPress?: () => void, disabled?: boolean) {
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (disabled) return
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      if (e.pointerType !== 'mouse') e.preventDefault()
+      e.stopPropagation()
+      onPress?.()
+    },
+    onClick: (e: React.MouseEvent) => {
+      if (disabled) return
+      if (e.detail === 0) onPress?.()
+    },
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /*  entry                                                              */
 /* ------------------------------------------------------------------ */
@@ -92,6 +114,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   toastRef.current = toast
   const addRunRef = React.useRef(addRun)
   addRunRef.current = addRun
+  const updatePlayerSettingsRef = React.useRef(updatePlayerSettings)
+  updatePlayerSettingsRef.current = updatePlayerSettings
 
   const [snap, setSnap] = React.useState<EngineSnapshot | null>(null)
   const [result, setResult] = React.useState<EngineResult | null>(null)
@@ -206,6 +230,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               setGlitchTick((n) => n + 1)
             }
           },
+          onFovChange: (fov) => updatePlayerSettingsRef.current({ visual: { fov } }),
           onAction: (a: EngineAction) => {
             const cur = overlayStateRef.current
             if (a === 'pause') {
@@ -415,6 +440,19 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black/50 to-transparent" />
       {glitchTick > 0 && <div key={glitchTick} className="animate-glitch pointer-events-none absolute inset-0 bg-white" />}
 
+      {/* 准心（本机显示项，不计指纹，可随时开关） */}
+      {cfg.crosshairEnabled && !paused && !result && (
+        <div data-crosshair="" aria-hidden="true" className="pointer-events-none absolute inset-0 z-[6] grid place-items-center">
+          <svg viewBox="0 0 28 28" className="size-8 text-white/90 drop-shadow-[0_0_2px_rgba(0,0,0,0.95)]">
+            {/* 深色描边打底，亮墙与暗墙上都清晰 */}
+            <circle cx="14" cy="14" r="2.2" fill="#000" fillOpacity="0.5" />
+            <path d="M14 3v6.5M14 18.5V25M3 14h6.5M18.5 14H25" stroke="#000" strokeOpacity="0.5" strokeWidth="3" strokeLinecap="round" />
+            <circle cx="14" cy="14" r="1.35" fill="currentColor" />
+            <path d="M14 3v6.5M14 18.5V25M3 14h6.5M18.5 14H25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </div>
+      )}
+
       {/* ------------------------------ HUD ------------------------------ */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
@@ -532,19 +570,19 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
             )}
             <button
               type="button"
-              onClick={openInGameSettings}
+              {...pressProps(openInGameSettings)}
               aria-label="画面与控制"
               title="画面与控制"
-              className="glass-strong grid size-11 place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
+              className="glass-strong grid size-11 touch-none place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
             >
               <SlidersHorizontal className="size-[18px]" />
             </button>
             <button
               type="button"
-              onClick={pauseGame}
+              {...pressProps(pauseGame)}
               aria-label="暂停"
               title="暂停 (Esc)"
-              className="glass-strong grid size-11 place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
+              className="glass-strong grid size-11 touch-none place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
             >
               <Pause className="size-5" />
             </button>
@@ -673,7 +711,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
           {snap && (snap.nearLadder || snap.pickaxes > 0) && (
             <button
               type="button"
-              onClick={() => engineRef.current?.interact()}
+              {...pressProps(() => engineRef.current?.interact())}
               aria-label="交互 (E)"
               className="pointer-events-auto relative flex h-[52px] min-w-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border border-white/30 bg-white/15 px-2.5 text-white shadow-lg transition active:scale-95"
             >
@@ -783,7 +821,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                         lockRanked
                       />
                     </div>
-                    <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">本机项（灵敏度、FOV、配色、视角摇晃等）立即保存并生效，不改变本局指纹；影响平衡的项（疾跑、小地图等）按开局配置锁定，需在开局前于设置或准备页调整；世界配置的临时调整请在准备页「临时调整」中进行。</p>
+                    <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">本机项（灵敏度、FOV、双指缩放、配色、视角摇晃、准心等）立即保存并生效，不改变本局指纹；影响平衡的项（疾跑、小地图等）按开局配置锁定，需在开局前于设置或准备页调整；世界配置的临时调整请在准备页「临时调整」中进行。</p>
                   </div>
                 )}
                 <button
@@ -1191,7 +1229,7 @@ function RoundBtn({ children, label, short, onClick, active, badge, disabled }: 
       aria-label={label}
       title={label}
       disabled={disabled}
-      onClick={onClick}
+      {...pressProps(onClick, disabled)}
       className={cn(
         'pointer-events-auto relative flex size-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
         active ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80',
@@ -1225,7 +1263,9 @@ function RollButton({ label, short, children, onHold }: {
       aria-label={label}
       title={label}
       onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return
         e.preventDefault()
+        e.stopPropagation()
         try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* noop */ }
         set(true)
       }}
@@ -1338,6 +1378,8 @@ function TouchJoystick({ disabled, sprintControl, onChange, onRelease, onSprint 
         onPointerDown={(e) => {
           if (disabled) return
           if (e.pointerType === 'mouse' && e.button !== 0) return
+          // 已有一根手指在控制摇杆时，忽略额外落在触控区的手指，避免抢走/重置移动
+          if (joyRef.current) return
           e.preventDefault()
           e.stopPropagation()
           // 底盘出现在手指落点；做视口内的最小收边，保证圆盘与外侧疾跑球都可见
@@ -1404,6 +1446,10 @@ function ControlsHelp({ features, cfg, online }: { features: Features; cfg: Maze
   const rows: [React.ReactNode, string][] = [
     [<><Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd> / 摇杆</>, '移动（按住左下区域拖动；六自由度下严格沿视线方向）'],
     ['拖动画面 / 触屏滑动 / 鼠标点击锁定', '转动视角'],
+    ['双指同时在屏', '支持多点触控：一根手指移动 / 环顾时，另一根手指仍可点标记、暂停、疾跑、小地图等按钮'],
+    ...(cfg.pinchFovEnabled
+      ? [['画面上双指捏合 / 张开', `快速调整视野 FOV（当前 ${cfg.fov}°，55°–115°），可在「视觉」中关闭`] as [React.ReactNode, string]]
+      : []),
     cfg.sprintMultiplier <= 1
       ? [<><Kbd>Shift</Kbd> / 疾跑键</>, '疾跑（本世界已关闭）']
       : cfg.sprintControl === 'progressive'

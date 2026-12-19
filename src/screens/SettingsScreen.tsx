@@ -59,9 +59,9 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
 
   const tabs: { id: SettingsTab; icon: React.ComponentType<{ className?: string }>; label: string; sub: string }[] = [
     { id: 'general', icon: Settings2, label: '通用与界面', sub: '背景 · 联机 · 数据' },
-    { id: 'visual', icon: Eye, label: '视觉', sub: '配色 · 视野 · 摇晃' },
+    { id: 'visual', icon: Eye, label: '视觉', sub: '配色 · 视野 · 摇晃 · 双指缩放' },
     { id: 'control', icon: SlidersHorizontal, label: '控制', sub: '灵敏度 · 疾跑' },
-    { id: 'interface', icon: Gauge, label: '界面与小地图', sub: '小地图 · 实体显示' },
+    { id: 'interface', icon: Gauge, label: '界面与小地图', sub: '准心 · 小地图 · 实体显示' },
   ]
   const summaryStatsList = React.useMemo(() => summaryStats(app.currentWorld.mode, currentConfig), [app.currentWorld.mode, currentConfig])
 
@@ -223,7 +223,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                   ))}
                 </div>
                 <div className="mt-3 rounded-[3px] border border-dashed px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                  <b className="font-medium text-foreground/80">配置是这样分工的：</b>世界配置（生成、迷雾、玩法元素与规则）属于世界；视觉、控制、界面属于玩家本机。但「是否计入一异即分」只由平衡度评审决定，与分类无关：影响平衡的项（生成/迷雾能见度/玩法元素、疾跑倍率与触发、小地图显示与传送等）共同组成指纹并在对局中锁定；不计指纹的项（灵敏度、FOV、配色、视角摇晃、雾气观感等）属个体适配，随时可改、游戏内实时生效。评审流程见仓库 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">docs/agents/config-balance.md</code>。
+                  <b className="font-medium text-foreground/80">配置是这样分工的：</b>世界配置（生成、迷雾、玩法元素与规则）属于世界；视觉、控制、界面属于玩家本机。但「是否计入一异即分」只由平衡度评审决定，与分类无关：影响平衡的项（生成/迷雾能见度/玩法元素、疾跑倍率与触发、小地图显示与传送等）共同组成指纹并在对局中锁定；不计指纹的项（灵敏度、FOV、双指缩放、配色、视角摇晃、准心、雾气观感等）属个体适配，随时可改、游戏内实时生效。评审流程见仓库 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">docs/agents/config-balance.md</code>。
                 </div>
               </section>
             </div>
@@ -258,7 +258,8 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                   <div className="text-[12px] font-medium">当前玩家配置速览</div>
                   <div className="mt-2.5 grid grid-cols-2 gap-2">
                     {[
-                      { label: '视野', value: `${currentConfig.fov}°` },
+                      { label: '视野', value: `${currentConfig.fov}°${currentConfig.pinchFovEnabled ? ' · 双指' : ''}` },
+                      { label: '准心', value: currentConfig.crosshairEnabled ? '显示' : '关闭' },
                       { label: '视角摇晃', value: currentConfig.viewBob <= 0 ? '关闭' : `${currentConfig.viewBob}%` },
                       { label: '灵敏度', value: `×${currentConfig.sensitivity.toFixed(2)}` },
                       { label: '疾跑', value: currentConfig.sprintMultiplier <= 1 ? '关闭' : `×${currentConfig.sprintMultiplier.toFixed(2)}` },
@@ -323,7 +324,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
           toast('视觉、控制与界面配置已恢复默认', { tone: 'success' })
         }}
         title="重置视觉与操控配置？"
-        description="配色、视野、视角摇晃、灵敏度、疾跑模式与小地图设置会恢复默认；世界与历史记录不受影响。"
+        description="配色、视野、双指缩放、视角摇晃、准心、灵敏度、疾跑模式与小地图设置会恢复默认；世界与历史记录不受影响。"
         confirmText="恢复默认"
       />
     </PageShell>
