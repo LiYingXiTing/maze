@@ -14,13 +14,14 @@ const variants: Record<Variant, string> = {
 }
 
 const sizes: Record<Size, string> = {
-  default: 'h-8 px-2.5 text-sm gap-1.5',
-  xs: 'h-6 px-2 text-xs gap-1 rounded-md',
-  sm: 'h-7 px-2 text-[0.8rem] gap-1.5',
-  lg: 'h-9 px-4 text-sm gap-2',
-  icon: 'size-8',
-  'icon-sm': 'size-7',
-  'icon-lg': 'size-9',
+  // 触屏优先：手机上一律 ≥40，桌面回到 nova 的紧凑尺寸
+  default: 'h-10 px-3 text-sm gap-1.5 sm:h-8 sm:px-2.5',
+  xs: 'h-8 px-2.5 text-xs gap-1 rounded-md sm:h-6 sm:px-2',
+  sm: 'h-11 px-3.5 text-[0.8rem] gap-1.5 sm:h-7 sm:px-2',
+  lg: 'h-11 px-4 text-sm gap-2 sm:h-9',
+  icon: 'size-10 sm:size-8',
+  'icon-sm': 'size-9 sm:size-7',
+  'icon-lg': 'size-11 sm:size-9',
 }
 
 export interface ButtonProps extends React.ComponentProps<'button'> {

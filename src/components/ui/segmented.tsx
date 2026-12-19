@@ -41,8 +41,8 @@ export function Segmented<T extends string | number>({
             disabled={disabled}
             onClick={() => onValueChange(opt.value)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius)-3px)] font-medium whitespace-nowrap transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
-              size === 'sm' ? 'h-6 px-2 text-xs' : 'h-7 px-2.5 text-[13px]',
+              'press inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius)-3px)] font-medium whitespace-nowrap transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
+              size === 'sm' ? 'h-11 px-3 text-xs sm:h-6 sm:px-2' : 'h-11 px-3 text-[13px] sm:h-7 sm:px-2.5',
               active ? 'bg-background text-foreground shadow-xs dark:bg-background' : 'hover:text-foreground',
             )}
           >

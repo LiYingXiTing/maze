@@ -250,7 +250,7 @@
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 18px;
+  height: 44px;          /* 命中区按手指给，视觉轨道仍是 4px */
   background: transparent;
   cursor: pointer;
   --pct: 50%;
@@ -273,9 +273,9 @@
 .nova-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  margin-top: -5px;
-  height: 14px;
-  width: 14px;
+  margin-top: -7px;
+  height: 18px;
+  width: 18px;
   border-radius: 999px;
   background: var(--primary);
   border: 1px solid color-mix(in oklch, var(--primary) 70%, #000);
@@ -291,7 +291,7 @@
   box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 60%, transparent);
 }
 .nova-slider::-moz-range-thumb {
-  height: 14px; width: 14px; border-radius: 999px;
+  height: 18px; width: 18px; border-radius: 999px;
   background: var(--primary); border: 1px solid color-mix(in oklch, var(--primary) 70%, #000);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
 }

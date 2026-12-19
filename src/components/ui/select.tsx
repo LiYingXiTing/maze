@@ -28,7 +28,7 @@ export function Select({
         disabled={disabled}
         onChange={(e) => onValueChange(e.target.value)}
         className={cn(
-          'nova-select flex h-8 w-full items-center rounded-md border border-input bg-transparent py-1 pr-7 pl-2.5 text-sm shadow-xs outline-none transition-[color,box-shadow,border-color]',
+          'nova-select flex h-11 w-full sm:h-8 items-center rounded-md border border-input bg-transparent py-1 pr-7 pl-2.5 text-sm shadow-xs outline-none transition-[color,box-shadow,border-color]',
           'focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40',
           'disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/25 [&>option]:bg-popover [&>option]:text-popover-foreground',
         )}
