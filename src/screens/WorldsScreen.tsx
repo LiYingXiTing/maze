@@ -83,11 +83,12 @@ export function WorldsScreen() {
       wide
       actions={
         <>
-          <Button variant="outline" size="sm" className="h-11 sm:h-7" onClick={() => { setImportError(''); setImportOpen(true) }}>
-            <Upload className="size-3.5" /><span className="hidden sm:inline">导入世界</span><span className="sm:hidden">导入</span>
+          {/* 320 下标题会被这两个按钮挤掉：手机上只留图标，文字从 sm 起显示 */}
+          <Button variant="outline" size="icon-sm" className="size-11 sm:h-7 sm:w-auto sm:px-2" aria-label="导入世界" title="导入世界" onClick={() => { setImportError(''); setImportOpen(true) }}>
+            <Upload className="size-4 sm:size-3.5" /><span className="hidden sm:inline">导入</span>
           </Button>
-          <Button size="sm" className="h-11 sm:h-7" onClick={() => push({ name: 'world-edit' })}>
-            <Plus className="size-3.5" />新建世界
+          <Button size="icon-sm" className="size-11 sm:h-7 sm:w-auto sm:px-2" aria-label="新建世界" title="新建世界" onClick={() => push({ name: 'world-edit' })}>
+            <Plus className="size-4 sm:size-3.5" /><span className="hidden sm:inline">新建</span>
           </Button>
         </>
       }
