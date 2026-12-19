@@ -68,23 +68,13 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
   return (
     <PageShell
       title="设置"
-      subtitle="全局配置、主界面背景、操控与本地数据"
+      subtitle={dirty ? '全局配置有未保存的修改' : '全局配置、主界面背景、操控与本地数据'}
       onBack={handleBack}
       wide
-      footer={
-        <div className="safe-bottom relative z-20 shrink-0 border-t border-border/70 bg-background/85 px-4 py-3 backdrop-blur-xl wide:py-2">
-          <div className="mx-auto flex max-w-[1120px] items-center gap-3">
-            <div className="hidden min-w-0 flex-1 sm:block">
-              <div className="truncate text-[13px] font-medium">{dirty ? '全局配置有未保存的修改' : '全局配置已是最新'}</div>
-              <div className="truncate text-[11px] text-muted-foreground">
-                {dirty ? '保存后，所有未覆盖该字段的世界会立即采用新值。' : '界面、背景与联机设置会即时保存。'}
-              </div>
-            </div>
-            <Button size="lg" className="h-11 flex-1 lg:min-w-[210px] lg:flex-none" disabled={!dirty} onClick={saveGlobal}>
-              <Save className="size-4" />保存全局配置
-            </Button>
-          </div>
-        </div>
+      actions={
+        <Button size="sm" variant={dirty ? 'default' : 'ghost'} className="press h-10 px-3" disabled={!dirty} onClick={saveGlobal}>
+          <Save className="size-4" />保存
+        </Button>
       }
     >
       {/* 页签：横屏是左侧竖排导轨，竖屏是顶部两格 */}
@@ -125,25 +115,23 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
         <div className="grid items-start gap-3 wide:grid-cols-2">
           {/* 主界面背景 */}
           <section className="rounded-[3px] border bg-card/65 p-4 wide:col-span-2">
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div>
-                <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Palette className="size-4 text-[#f2a65a]" />主界面背景</h2>
-                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-                  一个没有边界的迷宫：你站在某面墙顶向外瞭望，整座迷宫在地平线上慢慢转。配色取自当前世界，这里控制转速、方向与视野。
-                </p>
-              </div>
-              <Button variant="ghost" className="press h-11 shrink-0 px-2 text-muted-foreground lg:h-7" onClick={() => updateUi({ backgroundSpeed: 34, backgroundDirection: 1, backgroundPaused: false, backgroundZoom: 1 })}>
-                <RotateCcw className="size-3" />恢复默认
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Palette className="size-4 text-[var(--ember)]" />主界面背景</h2>
+              <Button variant="ghost" className="tap press h-9 shrink-0 px-2 text-[12px] text-muted-foreground" onClick={() => updateUi({ backgroundSpeed: 34, backgroundDirection: 1, backgroundPaused: false, backgroundZoom: 1 })}>
+                <RotateCcw className="size-3.5" />恢复默认
               </Button>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <p className="mb-3 max-w-[520px] text-[12px] leading-relaxed text-muted-foreground">
+              一个没有边界的迷宫：你站在某面墙顶向外瞭望，整座迷宫在地平线上慢慢转。配色取自当前世界，这里控制转速、方向与视野。
+            </p>
+            <div className="grid items-start gap-3 sm:grid-cols-2 wide:grid-cols-3">
               <div className="space-y-2 rounded-[3px] bg-background/40 p-3">
                 <div className="flex items-center justify-between text-[12px]">
                   <span className="flex items-center gap-1.5 font-medium"><RotateCw className="size-3.5 text-muted-foreground" />旋转速度</span>
                   <span className="text-muted-foreground tabular">{ui.backgroundSpeed} / 100</span>
                 </div>
                 <Slider value={ui.backgroundSpeed} min={0} max={100} step={1} onValueChange={(v) => updateUi({ backgroundSpeed: v })} aria-label="背景旋转速度" />
-                <div className="flex justify-between text-[10px] text-muted-foreground/60"><span>静止</span><span>缓慢</span><span>快速</span></div>
+                <div className="hidden justify-between text-[10px] text-muted-foreground/60 sm:flex"><span>静止</span><span>缓慢</span><span>快速</span></div>
               </div>
               <div className="space-y-2 rounded-[3px] bg-background/40 p-3">
                 <div className="text-[12px] font-medium">旋转方向</div>
@@ -151,7 +139,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
                   value={ui.backgroundDirection === 1 ? 'cw' : 'ccw'}
                   onValueChange={(v) => updateUi({ backgroundDirection: v === 'cw' ? 1 : -1 })}
                   options={[{ value: 'cw', label: '顺时针' }, { value: 'ccw', label: '逆时针' }]}
-                  className="w-full [&>button]:flex-1"
+                  className="w-full max-w-[320px] [&>button]:flex-1"
                 />
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-[11px] text-muted-foreground">暂停转动</span>
@@ -164,7 +152,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
                   <span className="text-muted-foreground tabular">{Math.round(ui.backgroundZoom * 100)}%</span>
                 </div>
                 <Slider value={ui.backgroundZoom} min={0.8} max={1.5} step={0.05} onValueChange={(v) => updateUi({ backgroundZoom: Math.round(v * 100) / 100 })} aria-label="背景缩放" />
-                <div className="flex justify-between text-[10px] text-muted-foreground/60"><span>更密</span><span>标准</span><span>更近</span></div>
+                <div className="hidden justify-between text-[10px] text-muted-foreground/60 sm:flex"><span>更密</span><span>标准</span><span>更近</span></div>
               </div>
               <div className="relative hidden overflow-hidden rounded-[3px] border bg-[#0a0b0f] p-3 lg:block">
                 <div
@@ -194,7 +182,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
                   <span className="text-muted-foreground tabular">× {ui.sensitivity.toFixed(2)}</span>
                 </div>
                 <Slider value={ui.sensitivity} min={0.4} max={2.2} step={0.05} onValueChange={(v) => updateUi({ sensitivity: Math.round(v * 100) / 100 })} aria-label="视角灵敏度" />
-                <div className="flex justify-between text-[10px] text-muted-foreground/60"><span>沉稳</span><span>标准</span><span>灵敏</span></div>
+                <div className="hidden justify-between text-[10px] text-muted-foreground/60 sm:flex"><span>沉稳</span><span>标准</span><span>灵敏</span></div>
               </div>
               <div className="grid gap-2 rounded-[3px] bg-background/40 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
                 <div className="flex items-start gap-2"><Keyboard className="mt-0.5 size-3.5 shrink-0" /><span><b className="font-medium text-foreground/80">电脑：</b>WASD / 方向键移动，点击画面锁定鼠标或按住拖动看向，Shift 疾跑，E 交互（梯子 / 镐子），Q 标记路标，X 抹去路标，T 路标传送，R 相位共鸣，Z / C 翻滚（六自由度），Esc 暂停。</span></div>
