@@ -1,7 +1,7 @@
 import * as React from 'react'
 import {
-  ArrowDown, ChevronUp, Compass, Eraser, Eye, Flag, Footprints, Gauge, Ghost, Heart, Home, Keyboard, Layers,
-  MapPin, MousePointer2, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, Sparkles, Star, Target,
+  ArrowDown, ChevronUp, Compass, Eraser, Eye, Flag, Gauge, Ghost, Heart, Home, Keyboard, Layers,
+  MapPin, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, Sparkles, Star, Target,
   Timer, Trophy, Users, X, Zap,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
@@ -19,7 +19,7 @@ import { GameMinimap, minimapModeFor } from '@/components/GameMinimap'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/progress'
 import { Sheet, Dialog, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter } from '@/components/ui/overlay'
-import { useToast } from '@/components/ui/toast'
+import { useClearToasts, useToast } from '@/components/ui/toast'
 
 type Features = ReturnType<typeof featuresFor>
 
@@ -43,6 +43,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const app = useApp()
   const net = useNet()
   const toast = useToast()
+  const clearToasts = useClearToasts()
   const { addRun, pop, ui, runs: initialRuns } = app
 
   const cfg = payload.config
@@ -95,9 +96,28 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const [showIntro, setShowIntro] = React.useState(true)
   const [fatalError, setFatalError] = React.useState<string | null>(null)
   const savedRef = React.useRef(false)
+  const dockRef = React.useRef<HTMLDivElement>(null)
 
   const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, finished: !!result })
   overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, finished: !!result }
+
+  // 对局中：Toast 抬高到操作栏上方；把操作栏实际高度写给 CSS，按钮换行时也不会遮挡
+  React.useEffect(() => {
+    document.body.classList.add('in-game')
+    const dock = dockRef.current
+    const root = document.documentElement
+    const apply = () => {
+      if (dock) root.style.setProperty('--game-dock-h', `${Math.ceil(dock.getBoundingClientRect().height)}px`)
+    }
+    apply()
+    const ro = dock ? new ResizeObserver(apply) : null
+    if (dock && ro) ro.observe(dock)
+    return () => {
+      ro?.disconnect()
+      document.body.classList.remove('in-game')
+      root.style.removeProperty('--game-dock-h')
+    }
+  }, [])
 
   /* ---------------------------- engine ---------------------------- */
 
@@ -161,6 +181,9 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
           },
           onEvent: (e: EngineEvent) => {
             if (e.type === 'toast') {
+              // 路标/传送面板打开时，结果直接回显在面板状态里；全局提示不压在面板上
+              const cur = overlayStateRef.current
+              if (cur.markOpen || cur.wpOpen || cur.telePick) return
               const tone = e.tone === 'plugin' ? 'plugin' : e.tone ?? 'default'
               toastRef.current(e.message, { tone })
             } else if (e.type === 'net') {
@@ -247,8 +270,16 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   React.useEffect(() => {
     engineRef.current?.setModalPaused(modalOpen)
   }, [modalOpen])
+  React.useEffect(() => {
+    if (modalOpen) clearToasts()
+  }, [modalOpen, clearToasts])
 
-  // 首次进入的提示 5 秒后淡出
+  // 暂停或结算时清掉尚未消失的提示，弹层上不再叠着旧 Toast
+  React.useEffect(() => {
+    if (paused || result) clearToasts()
+  }, [paused, result, clearToasts])
+
+  // 开场提示 5 秒后淡出
   React.useEffect(() => {
     const t = window.setTimeout(() => setShowIntro(false), 5200)
     return () => window.clearTimeout(t)
@@ -350,7 +381,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       {glitchTick > 0 && <div key={glitchTick} className="animate-glitch pointer-events-none absolute inset-0 bg-white" />}
 
       {/* ------------------------------ HUD ------------------------------ */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           {/* 主信息：世界 / 玩法 / 计时 / 得分 */}
           <div className="flex max-w-full flex-wrap items-center gap-2">
@@ -393,7 +424,6 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
           {snap && snap.started && (
             <div className="flex max-w-full flex-wrap items-center gap-1.5">
               <div className="glass flex items-center gap-2 rounded-[2px] border border-white/12 py-1 pr-2 pl-2.5">
-                <Footprints className="size-3 shrink-0 text-white/45" />
                 <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10 sm:w-28">
                   <div
                     className="h-full rounded-full transition-[width] duration-200 ease-out"
@@ -511,48 +541,52 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
 
       {/* 开场提示 */}
       {showIntro && snap && !paused && !result && (
-        <div className="pointer-events-none absolute top-1/2 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
-          <div className="animate-fade-up flex items-center gap-2 rounded-[2px] border border-white/12 bg-black/55 px-3.5 py-2 text-[12px] text-white/75 backdrop-blur-md">
-            {features.sixDof ? <RotateCw className="size-3.5 text-white/50" /> : <Compass className="size-3.5 text-white/50" />}
-            <span>拖动画面环顾四周 · {cfg.sprintMultiplier > 1 ? 'Shift / 疾跑键加速 · ' : ''}{sessionMeta.timed ? '迈出第一步后开始计时' : '慢慢走，不赶时间'}</span>
+        <div className="pointer-events-none absolute top-1/2 left-1/2 z-10 w-full max-w-[min(92vw,520px)] -translate-x-1/2 -translate-y-1/2 px-4">
+          <div className="animate-fade-up mx-auto flex w-fit items-center gap-2 rounded-[2px] border border-white/12 bg-black/55 px-3.5 py-2 text-center text-[12px] leading-relaxed text-white/75 backdrop-blur-md">
+            {features.sixDof ? <RotateCw className="size-3.5 shrink-0 text-white/50" /> : <Compass className="size-3.5 shrink-0 text-white/50" />}
+            <span className="game-touch-only text-balance">
+              按住左侧区域拖动移动 · 滑动画面环顾四周 · {sessionMeta.timed ? '迈出第一步后开始计时' : '慢慢走，不赶时间'}
+            </span>
+            <span className="game-desktop-only">
+              拖动画面环顾四周 · {cfg.sprintMultiplier > 1 ? 'Shift 加速 · ' : ''}{sessionMeta.timed ? '迈出第一步后开始计时' : '慢慢走，不赶时间'}
+            </span>
           </div>
         </div>
       )}
 
       {/* ---------------------------- 触屏摇杆 ---------------------------- */}
-      <div className="game-touch-only pointer-events-none absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-4 z-10">
-        <VirtualJoystick
-          key={paused || result ? 'rest' : 'run'}
-          onChange={(x, y) => engineRef.current?.setVirtualMove(x, y)}
-          onRelease={() => engineRef.current?.setVirtualMove(0, 0)}
-        />
-      </div>
+      <TouchJoystick
+        key={paused || result || modalOpen ? 'rest' : 'run'}
+        disabled={paused || !!result || modalOpen}
+        onChange={(x, y) => engineRef.current?.setVirtualMove(x, y)}
+        onRelease={() => engineRef.current?.setVirtualMove(0, 0)}
+      />
 
       {/* ---------------------------- 桌面提示 ---------------------------- */}
-      <div className="game-desktop-only pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 items-center gap-2 rounded-full border border-white/10 bg-black/35 px-3.5 py-1.5 text-[11px] whitespace-nowrap text-white/55 backdrop-blur-md">
+      <div className="game-desktop-only pointer-events-none absolute bottom-4 left-4 z-10 items-center gap-1.5 rounded-full border border-white/10 bg-black/35 px-3 py-1.5 text-[11px] whitespace-nowrap text-white/55 backdrop-blur-md">
         <Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd><span className="text-white/35">移动</span>
-        <span className="text-white/15">·</span>
-        <MousePointer2 className="size-3" /><span>拖动 / 点击锁定视角</span>
-        <span className="text-white/15">·</span>
+        <span className="mx-0.5 text-white/15">·</span>
+        <span>拖动视角</span>
+        <span className="mx-0.5 text-white/15">·</span>
         <Kbd>Shift</Kbd><span className="text-white/35">疾跑</span>
-        {features.overlap && (<><span className="text-white/15">·</span><Kbd>R</Kbd><span className="text-white/35">共鸣</span></>)}
-        <span className="text-white/15">·</span>
+        {features.overlap && (<><span className="mx-0.5 text-white/15">·</span><Kbd>R</Kbd><span className="text-white/35">共鸣</span></>)}
+        <span className="mx-0.5 text-white/15">·</span>
         <Kbd>Esc</Kbd><span className="text-white/35">暂停</span>
       </div>
 
-      {/* ---------------------------- 操作按钮 ---------------------------- */}
-      <div className="pointer-events-none absolute right-3 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-10 flex flex-col items-end gap-2 sm:right-5 sm:bottom-5">
-        {features.sixDof && (
-          <div className="flex items-center gap-2">
-            <RollButton label="向左翻滚 (Z)" short="左倾" onHold={(v) => engineRef.current?.setRollInput(v ? -1 : 0)}>
-              <RotateCcw className="size-5" />
-            </RollButton>
-            <RollButton label="向右翻滚 (C)" short="右倾" onHold={(v) => engineRef.current?.setRollInput(v ? 1 : 0)}>
-              <RotateCw className="size-5" />
-            </RollButton>
-          </div>
-        )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
+      {/* ---------------------------- 操作栏（移动端拇指区：底部居中，不占右下角视角区） ---------------------------- */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 flex justify-center px-2">
+        <div ref={dockRef} className="glass-strong pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[10px] border border-white/10 p-1.5 shadow-2xl">
+          {features.sixDof && (
+            <>
+              <RollButton label="向左翻滚 (Z)" short="左倾" onHold={(v) => engineRef.current?.setRollInput(v ? -1 : 0)}>
+                <RotateCcw className="size-5" />
+              </RollButton>
+              <RollButton label="向右翻滚 (C)" short="右倾" onHold={(v) => engineRef.current?.setRollInput(v ? 1 : 0)}>
+                <RotateCw className="size-5" />
+              </RollButton>
+            </>
+          )}
           {features.overlap && (
             <RoundBtn label="共鸣 · 切换相位 (R)" short="共鸣" onClick={() => engineRef.current?.cycleResonate()}>
               <Sparkles className="size-5" />
@@ -583,22 +617,22 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               type="button"
               onClick={() => engineRef.current?.interact()}
               aria-label="交互 (E)"
-              className="pointer-events-auto relative flex h-16 min-w-16 flex-col items-center justify-center gap-0.5 rounded-[4px] border border-white/25 bg-white/15 px-3 text-white shadow-xl backdrop-blur-md transition active:scale-95"
+              className="pointer-events-auto relative flex h-[52px] min-w-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border border-white/30 bg-white/15 px-2.5 text-white shadow-lg transition active:scale-95"
             >
               {snap.nearLadder ? (
                 <>
-                  {snap.nearLadder.dir === 'up' ? <ChevronUp className="size-6" /> : <ArrowDown className="size-6" />}
-                  <span className="text-[10px] leading-none font-medium text-white/85">
-                    {snap.nearLadder.dir === 'up' ? '爬梯上行' : '爬梯下行'} · 第{snap.nearLadder.toLayer + 1}层
+                  {snap.nearLadder.dir === 'up' ? <ChevronUp className="size-5" /> : <ArrowDown className="size-5" />}
+                  <span className="text-[10px] leading-none font-medium whitespace-nowrap text-white/90">
+                    {snap.nearLadder.dir === 'up' ? '上行' : '下行'} · {snap.nearLadder.toLayer + 1} 层
                   </span>
                 </>
               ) : (
                 <>
-                  <Pickaxe className="size-6" />
-                  <span className="text-[10px] leading-none font-medium text-white/85">镐子 ×{snap.pickaxes}</span>
+                  <Pickaxe className="size-5" />
+                  <span className="text-[10px] leading-none font-medium text-white/90">镐子 ×{snap.pickaxes}</span>
                 </>
               )}
-              <span className="absolute -top-1.5 -left-1.5 rounded-[2px] border border-white/15 bg-black/70 px-1 font-mono text-[9px] leading-4 text-white/60">E</span>
+              <span className="game-desktop-only absolute -top-1.5 -left-1.5 rounded-[2px] border border-white/15 bg-black/70 px-1 font-mono text-[9px] leading-4 text-white/60">E</span>
             </button>
           )}
         </div>
@@ -1012,7 +1046,7 @@ function RoundBtn({ children, label, short, onClick, active, badge, disabled }: 
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        'pointer-events-auto relative flex size-14 touch-none flex-col items-center justify-center gap-0.5 rounded-[4px] border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
+        'pointer-events-auto relative flex size-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
         active ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80',
       )}
     >
@@ -1052,7 +1086,7 @@ function RollButton({ label, short, children, onHold }: {
       onPointerCancel={() => set(false)}
       onLostPointerCapture={() => { if (down) set(false) }}
       className={cn(
-        'pointer-events-auto flex size-14 touch-none flex-col items-center justify-center gap-0.5 rounded-[4px] border shadow-lg backdrop-blur-md transition active:scale-95',
+        'pointer-events-auto flex size-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border shadow-lg backdrop-blur-md transition active:scale-95',
         down ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80',
       )}
     >
@@ -1062,74 +1096,121 @@ function RollButton({ label, short, children, onHold }: {
   )
 }
 
-function VirtualJoystick({ onChange, onRelease }: { onChange: (x: number, y: number) => void; onRelease: () => void }) {
-  const ref = React.useRef<HTMLDivElement>(null)
-  const pidRef = React.useRef<number | null>(null)
-  const [knob, setKnob] = React.useState({ x: 0, y: 0 })
+/**
+ * 浮动摇杆：左下方一整块是触控区，平时完全隐藏；
+ * 手指落在区域内的任意位置，底盘就在落点处出现，拖动即移动，松手即停并隐藏。
+ */
+function TouchJoystick({ disabled, onChange, onRelease }: {
+  disabled: boolean
+  onChange: (x: number, y: number) => void
+  onRelease: () => void
+}) {
+  const [joy, setJoy] = React.useState<{ id: number; ox: number; oy: number; kx: number; ky: number } | null>(null)
+  const joyRef = React.useRef(joy)
+  joyRef.current = joy
+  const changeRef = React.useRef(onChange)
+  changeRef.current = onChange
+  const releaseRef = React.useRef(onRelease)
+  releaseRef.current = onRelease
 
-  const update = (clientX: number, clientY: number) => {
-    const el = ref.current
-    if (!el) return
-    const r = el.getBoundingClientRect()
-    const max = r.width / 2 - 14
-    let dx = clientX - (r.left + r.width / 2)
-    let dy = clientY - (r.top + r.height / 2)
-    const len = Math.hypot(dx, dy)
-    if (len > max) {
-      dx = (dx / len) * max
-      dy = (dy / len) * max
+  const HALF = 58
+  const MAX = 38
+
+  const end = React.useCallback(() => {
+    if (!joyRef.current) return
+    joyRef.current = null
+    setJoy(null)
+    releaseRef.current()
+  }, [])
+
+  // 暂停 / 弹层 / 结算时强制收杆
+  React.useEffect(() => {
+    if (disabled) end()
+  }, [disabled, end])
+  React.useEffect(() => () => {
+    if (joyRef.current) {
+      joyRef.current = null
+      releaseRef.current()
     }
-    setKnob({ x: dx, y: dy })
-    onChange(dx / max, -dy / max)
-  }
-  const end = () => {
-    pidRef.current = null
-    setKnob({ x: 0, y: 0 })
-    onRelease()
+  }, [])
+
+  const track = (clientX: number, clientY: number, origin: { id: number; ox: number; oy: number }) => {
+    let dx = clientX - origin.ox
+    let dy = clientY - origin.oy
+    const len = Math.hypot(dx, dy)
+    if (len > MAX) {
+      dx = (dx / len) * MAX
+      dy = (dy / len) * MAX
+    }
+    const next = { ...origin, kx: dx, ky: dy }
+    joyRef.current = next
+    setJoy(next)
+    changeRef.current(dx / MAX, -dy / MAX)
   }
 
   return (
-    <div
-      ref={ref}
-      role="application"
-      aria-label="移动摇杆"
-      onPointerDown={(e) => {
-        e.preventDefault()
-        pidRef.current = e.pointerId
-        try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* noop */ }
-        update(e.clientX, e.clientY)
-      }}
-      onPointerMove={(e) => { if (pidRef.current === e.pointerId) update(e.clientX, e.clientY) }}
-      onPointerUp={(e) => { if (pidRef.current === e.pointerId) end() }}
-      onPointerCancel={(e) => { if (pidRef.current === e.pointerId) end() }}
-      className="pointer-events-auto relative size-[118px] touch-none rounded-full border border-white/15 bg-black/35 shadow-2xl backdrop-blur-md"
-    >
-      <div className="pointer-events-none absolute inset-3 rounded-full border border-white/10" />
-      <div className="pointer-events-none absolute top-1/2 left-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/25" />
+    <>
       <div
-        className="pointer-events-none absolute top-1/2 left-1/2 grid size-12 place-items-center rounded-full border border-white/30 bg-white/20 shadow-lg backdrop-blur-sm"
-        style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
-      >
-        <span className="size-3 rounded-full bg-white/70" />
-      </div>
-    </div>
+        role="application"
+        aria-label="移动摇杆区域"
+        className="game-touch-zone absolute bottom-0 left-0 z-10 select-none"
+        onPointerDown={(e) => {
+          if (disabled) return
+          if (e.pointerType === 'mouse' && e.button !== 0) return
+          e.preventDefault()
+          e.stopPropagation()
+          // 底盘出现在手指落点；只做视口内的最小收边，保证整个圆盘可见
+          const ox = clamp(e.clientX, HALF + 6, window.innerWidth - HALF - 6)
+          const oy = clamp(e.clientY, HALF + 6, window.innerHeight - HALF - 6)
+          try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* noop */ }
+          track(e.clientX, e.clientY, { id: e.pointerId, ox, oy })
+        }}
+        onPointerMove={(e) => {
+          const j = joyRef.current
+          if (!j || j.id !== e.pointerId) return
+          e.preventDefault()
+          track(e.clientX, e.clientY, { id: j.id, ox: j.ox, oy: j.oy })
+        }}
+        onPointerUp={(e) => { if (joyRef.current?.id === e.pointerId) end() }}
+        onPointerCancel={(e) => { if (joyRef.current?.id === e.pointerId) end() }}
+        onLostPointerCapture={(e) => { if (joyRef.current?.id === e.pointerId) end() }}
+      />
+      {joy && (
+        <div
+          data-joystick-base=""
+          aria-hidden="true"
+          className="pointer-events-none fixed z-20 size-[116px] touch-none"
+          style={{ left: joy.ox, top: joy.oy, transform: 'translate(-50%, -50%)' }}
+        >
+          <div className="absolute inset-0 rounded-full border border-white/20 bg-black/35 shadow-2xl backdrop-blur-md" />
+          <div className="absolute inset-3 rounded-full border border-white/10" />
+          <div className="absolute top-1/2 left-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/25" />
+          <div
+            className="absolute top-1/2 left-1/2 grid size-12 place-items-center rounded-full border border-white/35 bg-white/25 shadow-lg backdrop-blur-sm"
+            style={{ transform: `translate(calc(-50% + ${joy.kx}px), calc(-50% + ${joy.ky}px))` }}
+          >
+            <span className="size-3 rounded-full bg-white/75" />
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 
 function ControlsHelp({ features, cfg, online }: { features: Features; cfg: MazeConfig; online: boolean }) {
   const rows: [React.ReactNode, string][] = [
-    [<><Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd> / 摇杆</>, '移动（六自由度下严格沿视线方向）'],
-    ['鼠标拖动 / 点击画面锁定 / 触屏滑动', '转动视角'],
-    [<><Kbd>Shift</Kbd> / 右下疾跑键</>, cfg.sprintMultiplier > 1 ? `疾跑（×${cfg.sprintMultiplier}）` : '疾跑（本世界已关闭）'],
-    [<><Kbd>E</Kbd> / 右下方块键</>, '爬梯子 / 对墙使用镐子'],
-    [<><Kbd>Q</Kbd> / 旗帜键</>, '对准 3 格内的墙面留下路标'],
+    [<><Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd> / 摇杆</>, '移动（按住左下区域拖动；六自由度下严格沿视线方向）'],
+    ['拖动画面 / 触屏滑动 / 鼠标点击锁定', '转动视角'],
+    [<><Kbd>Shift</Kbd> / 疾跑键</>, cfg.sprintMultiplier > 1 ? `疾跑（×${cfg.sprintMultiplier}）` : '疾跑（本世界已关闭）'],
+    [<><Kbd>E</Kbd> / 交互键</>, '爬梯子 / 对墙使用镐子'],
+    [<><Kbd>Q</Kbd> / 标记键</>, '对准 3 格内的墙面留下路标'],
     [<span><Kbd>X</Kbd></span>, '抹去当前对准墙面上的路标'],
   ]
   if (cfg.waypointsEnabled && cfg.waypointTeleportEnabled) {
-    rows.push([<><Kbd>T</Kbd> / 图钉键</>, '在路标旁传送至内容相同的其他路标'])
+    rows.push([<><Kbd>T</Kbd> / 传送键</>, '在路标旁传送至内容相同的其他路标'])
   }
   if (features.overlap) rows.push([<span><Kbd>R</Kbd></span>, '共鸣：切换到下一个相位'])
-  if (features.sixDof) rows.push([<><Kbd>Z</Kbd><Kbd>C</Kbd> / 翻滚键</>, '向左 / 向右滚转'])
+  if (features.sixDof) rows.push([<><Kbd>Z</Kbd><Kbd>C</Kbd> / 翻滚键</>, '向左 / 向右滚转；抬高视角即可飞越墙顶'])
   if (cfg.minimapEnabled && cfg.minimapTeleportEnabled) rows.push(['点击小地图', '传送到所选的可通行格子'])
   rows.push([<span><Kbd>Esc</Kbd></span>, '暂停 / 继续'])
   return (
@@ -1177,7 +1258,7 @@ function ScoreRow({ line }: { line: ScoreLine }) {
 }
 
 function statChips(stats: RunStats, features: Features): string[] {
-  const out: string[] = [`行走 ${Math.round(stats.steps)} 步`]
+  const out: string[] = []
   if (stats.beansTotal > 0) out.push(`豆子 ${stats.beansEaten} / ${stats.beansTotal}`)
   if ((features.chasers || features.pacGhosts) && Number.isFinite(stats.livesLeft)) out.push(`剩余生命 ${Math.max(0, stats.livesLeft)}`)
   if (stats.treasure > 0) out.push(`宝物 ${stats.treasure}`)
