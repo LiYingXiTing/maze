@@ -98,7 +98,6 @@ function StatChips({ run }: { run: GameRun }) {
   const s = run.stats
   if (!s) return null
   const items: string[] = []
-  if (s.steps) items.push(`行走 ${Math.round(s.steps)} 步`)
   if (s.beansTotal > 0 || s.beansEaten > 0) items.push(`豆子 ${s.beansEaten}${s.beansTotal ? ` / ${s.beansTotal}` : ''}`)
   if (s.treasure > 0) items.push(`宝物 ${s.treasure}`)
   if (s.miscPickups > 0) items.push(`道具 ${s.miscPickups}`)

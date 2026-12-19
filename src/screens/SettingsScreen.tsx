@@ -186,7 +186,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
               </div>
               <div className="grid gap-2 rounded-[3px] bg-background/40 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
                 <div className="flex items-start gap-2"><Keyboard className="mt-0.5 size-3.5 shrink-0" /><span><b className="font-medium text-foreground/80">电脑：</b>WASD / 方向键移动，点击画面锁定鼠标或按住拖动看向，Shift 疾跑，E 交互（梯子 / 镐子），Q 标记路标，X 抹去路标，T 路标传送，R 相位共鸣，Z / C 翻滚（六自由度），Esc 暂停。</span></div>
-                <div className="flex items-start gap-2"><MousePointer2 className="mt-0.5 size-3.5 shrink-0" /><span><b className="font-medium text-foreground/80">手机：</b>左下摇杆移动，在画面上拖动看向；右下按钮负责疾跑、路标、镐子与攀爬；小地图可直接点击传送（若已开启）。</span></div>
+                <div className="flex items-start gap-2"><MousePointer2 className="mt-0.5 size-3.5 shrink-0" /><span><b className="font-medium text-foreground/80">手机：</b>按住左下区域任意位置拖动即可移动（不触摸时摇杆隐藏），在其余画面拖动看向；底部居中的操作栏负责疾跑、路标、镐子与攀爬；小地图可直接点击传送（若已开启）。</span></div>
               </div>
             </div>
           </section>
