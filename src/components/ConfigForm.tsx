@@ -8,6 +8,7 @@ import {
   ALGORITHM_BY_ID, CONFIG_SECTIONS, GHOST_STRENGTH_LABELS, SECTION_MAP, deriveLayers, maxChasersFor, oddSize, visibleSectionIds,
   type FieldMeta, type SectionMeta,
 } from '@/lib/config'
+import { FIELD_BALANCE, balanceVerdictOf, isRankedKey } from '@/lib/balance'
 import { clamp, cn, lerp } from '@/lib/utils'
 import { AccordionItem } from './ui/accordion'
 import { Badge } from './ui/badge'
@@ -28,6 +29,35 @@ export interface ConfigFormProps {
   allowCollapse?: boolean
   /** 分区导航形态：横屏左侧竖导轨，或始终横排 */
   sectionLayout?: 'rail' | 'chips'
+  /** 对局中锁定所有「影响平衡」的字段（仅本机适配/观感项可改） */
+  lockRanked?: boolean
+}
+
+/** 单字段的平衡评审标签：不影响平衡的项标「不计指纹」；局内锁定的平衡项标「已锁定」 */
+function BalanceTag({ fieldKey, locked }: { fieldKey: keyof MazeConfig; locked?: boolean }) {
+  const ranked = isRankedKey(fieldKey)
+  const verdict = balanceVerdictOf(fieldKey)
+  const entry = FIELD_BALANCE[fieldKey]
+  const detail = [
+    `平衡评审：${ranked ? '影响平衡，计入「一异即分」指纹' : '不影响平衡，不计入指纹'}（综合 ${verdict.score} 分）`,
+    entry.rationale,
+    verdict.reason,
+  ].filter(Boolean).join('\n')
+  if (!ranked) {
+    return (
+      <span title={detail} className="inline-flex h-[16px] shrink-0 items-center rounded-[2px] border border-border/70 bg-muted/40 px-1 text-[9px] leading-none text-muted-foreground/80">
+        不计指纹
+      </span>
+    )
+  }
+  if (locked) {
+    return (
+      <span title={detail} className="inline-flex h-[16px] shrink-0 items-center rounded-[2px] border border-[var(--ember)]/35 bg-[var(--ember)]/[0.07] px-1 text-[9px] leading-none text-[var(--ember)]/90">
+        已锁定
+      </span>
+    )
+  }
+  return null
 }
 
 function NumberField({
@@ -464,26 +494,28 @@ function AlgorithmParamsEditor({
 }
 
 function FieldRow({
-  field, effective, value, onChange, disabled,
+  field, effective, value, onChange, disabled, lockRanked,
 }: {
   field: FieldMeta
   effective: MazeConfig
   value?: Partial<MazeConfig>
   onChange: (key: keyof MazeConfig, value: unknown) => void
   disabled?: boolean
+  lockRanked?: boolean
 }) {
   const key = field.key
   const effectiveVal = effective[key]
   if (field.showIf && !field.showIf(effective)) return null
   const raw = value?.[key]
-  const controlDisabled = disabled
+  const rankedLocked = !!lockRanked && isRankedKey(key)
+  const controlDisabled = disabled || rankedLocked
   const set = (v: unknown) => onChange(key, v)
 
   if (key === 'algorithmParams') {
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          算法参数
+          算法参数 <BalanceTag fieldKey="algorithmParams" locked={rankedLocked} />
         </div>
         <AlgorithmParamsEditor
           effective={effective}
@@ -496,6 +528,9 @@ function FieldRow({
   if (key === 'custom') {
     return (
       <div className="border-b py-3 last:border-b-0">
+        <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
+          启用元素 <BalanceTag fieldKey="custom" locked={rankedLocked} />
+        </div>
         <CustomEditor
           effective={effective}
           onChange={onChange}
@@ -508,7 +543,7 @@ function FieldRow({
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          追猎你的鬼
+          追猎你的鬼 <BalanceTag fieldKey="escapeGhosts" locked={rankedLocked} />
         </div>
         <GhostsEditor
           ghosts={effective.escapeGhosts}
@@ -524,7 +559,7 @@ function FieldRow({
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          逐层配置
+          逐层配置 <BalanceTag fieldKey="layers" locked={rankedLocked} />
         </div>
         <LayersEditor
           effective={effective}
@@ -539,7 +574,7 @@ function FieldRow({
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          后续扩建段数
+          后续扩建段数 <BalanceTag fieldKey="infiniteNextCount" locked={rankedLocked} />
         </div>
         <InfiniteEditor value={effectiveVal as number} onChange={(v) => set(v)} disabled={controlDisabled} />
       </div>
@@ -553,6 +588,7 @@ function FieldRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-[13px] text-foreground/90">{field.label}</span>
+          <BalanceTag fieldKey={key} locked={rankedLocked} />
         </div>
         {field.help && <p className="mt-1 max-w-[430px] text-[11px] leading-relaxed text-muted-foreground/70">{field.help}</p>}
       </div>
@@ -630,7 +666,7 @@ function FieldRow({
 }
 
 export function ConfigForm({
-  mode, value, effective, onChange, sections, defaultOpen, allowCollapse = true, sectionLayout = 'rail',
+  mode, value, effective, onChange, sections, defaultOpen, allowCollapse = true, sectionLayout = 'rail', lockRanked = false,
 }: ConfigFormProps) {
   const list = React.useMemo(() => {
     if (sections) return sections
@@ -684,7 +720,21 @@ export function ConfigForm({
         <div className="mb-2 flex items-baseline justify-between gap-2">
           <h3 className="text-[13.5px] font-medium">{current.title}</h3>
         </div>
-        <p className="mb-2.5 max-w-[560px] text-[11.5px] leading-relaxed text-muted-foreground/85">{current.description}</p>
+        <p className="mb-1.5 max-w-[560px] text-[11.5px] leading-relaxed text-muted-foreground/85">{current.description}</p>
+        {(() => {
+          const rankedCount = current.fields.filter((f) => isRankedKey(f.key)).length
+          const localCount = current.fields.length - rankedCount
+          return (
+            <p className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] leading-relaxed text-muted-foreground/65">
+              <span className="rounded-[2px] border border-[var(--ember)]/30 bg-[var(--ember)]/[0.05] px-1.5 py-0.5 text-[var(--ember)]/90">平衡评审</span>
+              {rankedCount > 0 && (
+                <span>{rankedCount} 项影响平衡（计入指纹{lockRanked ? ' · 本局已锁定' : ' · 对局中锁定'}）</span>
+              )}
+              {rankedCount > 0 && localCount > 0 && <span className="text-muted-foreground/40">·</span>}
+              {localCount > 0 && <span>{localCount} 项不计指纹（可实时修改）</span>}
+            </p>
+          )
+        })()}
         <div className="border-t border-border/60">
           {current.fields.map((field) => (
             <FieldRow
@@ -693,6 +743,7 @@ export function ConfigForm({
               effective={effective}
               value={value}
               onChange={onChange}
+              lockRanked={lockRanked}
             />
           ))}
         </div>

@@ -227,7 +227,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
           <section>
             <SectionTitle hint="世界配置完整自包含">
               世界配置
-              <span className="ml-2 text-[10px] font-normal tracking-normal text-muted-foreground/60">只由世界配置决定计时赛道与「一异即分」指纹</span>
+              <span className="ml-2 text-[10px] font-normal tracking-normal text-muted-foreground/60">其中影响平衡的项计入「一异即分」指纹</span>
             </SectionTitle>
             <ConfigForm
               key={draft.mode}
@@ -238,7 +238,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               defaultOpen={draft.mode === 'custom' ? ['custom', 'maze'] : ['maze', 'fog']}
             />
             <div className="mt-2.5 border-t border-dashed border-border/60 pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
-              世界配置随世界保存与导出；视觉、控制与界面（小地图）属于玩家本机配置，在「设置」中随时修改，不影响世界指纹。
+              世界配置随世界保存与导出。是否计入「一异即分」由平衡度评审决定：雾团浓度、闪烁、染色与层内配色仅影响观感（标签「不计指纹」），其余世界配置项计入指纹；玩家配置中疾跑与小地图等影响平衡项同样计入指纹并在对局中锁定，灵敏度、视觉等本机项可在设置或游戏内实时修改。
             </div>
           </section>
 
@@ -393,7 +393,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
             <div className="text-[12px] font-medium">世界配置与玩家配置</div>
             <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed text-muted-foreground">
               <p>本页编辑的是这个世界的完整世界配置：生成、算法参数、迷雾、玩法元素与规则。它只属于这个世界。</p>
-              <p>配色、视野、灵敏度、疾跑模式、小地图与界面显示在「设置」中单独保存；游戏内暂停时也能随时改，不产生新赛道。</p>
+              <p>配色、视野、灵敏度、疾跑、小地图与界面显示在「设置」中单独保存。其中影响平衡的项（疾跑、小地图等）会计入指纹并在对局中锁定；其余为本机项，游戏内暂停时也能随时改，不产生新赛道。</p>
               <Button variant="ghost" size="xs" className="tap press h-9 px-2" onClick={() => push({ name: 'settings', tab: 'visual' })}>
                 <Pencil className="size-3" />前往设置调整视觉与控制
               </Button>

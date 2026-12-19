@@ -6,8 +6,8 @@ import {
 import { useApp } from '@/lib/app-context'
 import { useNet } from '@/lib/net'
 import {
-  CATEGORY_META, CONTROL_SECTIONS, INTERFACE_SECTIONS, VISUAL_SECTIONS,
-  categoryOfKey, summaryStats,
+  CATEGORY_KEYS, CATEGORY_META, CONTROL_SECTIONS, INTERFACE_SECTIONS, VISUAL_SECTIONS,
+  categoryOfKey, isRankedKey, summaryStats,
 } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import { defaultUiSettings, downloadJson, exportWorldBundle } from '@/lib/storage'
@@ -68,7 +68,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
   return (
     <PageShell
       title="设置"
-      subtitle="世界配置归世界；视觉、控制与界面属于玩家，随时可改"
+      subtitle="世界配置归世界，视觉 / 控制 / 界面属于玩家；是否计入指纹由平衡评审决定"
       onBack={pop}
       wide
     >
@@ -96,7 +96,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
           </div>
           <div className="mt-2 hidden flex-col gap-1 text-[10.5px] text-muted-foreground wide:flex">
             <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[var(--jade)]" />所有修改即时生效并保存</span>
-            <span className="text-muted-foreground/60">不改变世界指纹与成绩赛道</span>
+            <span className="text-muted-foreground/60">影响平衡项计入指纹、对局中锁定 · 其余仅本机实时生效</span>
           </div>
         </div>
 
@@ -178,7 +178,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
               {/* 数据管理 */}
               <section className="rounded-[3px] border bg-card/65 p-4">
                 <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Database className="size-4 text-[#f2a65a]" />数据管理</h2>
-                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">所有数据保存在当前浏览器本地。世界配置自包含，可跨设备迁移；历史记录按世界配置指纹归档。</p>
+                <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">所有数据保存在当前浏览器本地。世界配置自包含，可跨设备迁移；历史记录按「影响平衡的配置」指纹归档。</p>
                 <div className="mt-4 grid grid-cols-3 gap-2">
                   <div className="rounded-[3px] bg-background/40 px-2.5 py-2">
                     <div className="text-[10px] text-muted-foreground">世界</div>
@@ -212,7 +212,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                 <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                   {[
                     { icon: <Clock3 className="size-4" />, title: '计时从第一步开始', desc: '只有当你真正离开起点、开始走动时，计时才开始。暂停时不计时。' },
-                    { icon: <Sparkles className="size-4" />, title: '一异即分', desc: '只有玩法、对局模式、插件或世界配置不同才会形成新赛道；视觉、控制与界面配置不参与。' },
+                    { icon: <Sparkles className="size-4" />, title: '一异即分', desc: '玩法、对局模式、插件，以及任一「影响平衡」的配置（世界配置中的生成/迷雾/玩法项，玩家的疾跑与小地图等）不同，即形成新赛道。' },
                     { icon: <Trophy className="size-4" />, title: '三种对局模式', desc: '娱乐：不计时、不计分、不留档。竞速：只记用时。竞赛：同时记录用时与可追溯的计分明细。' },
                     { icon: <ShieldCheck className="size-4" />, title: '世界是自包含的', desc: '每个世界完整保存自己的世界配置；导出即固定，导入即用。' },
                   ].map((item) => (
@@ -223,7 +223,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                   ))}
                 </div>
                 <div className="mt-3 rounded-[3px] border border-dashed px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
-                  <b className="font-medium text-foreground/80">配置是这样分工的：</b>世界配置（生成、迷雾、玩法元素与规则）属于世界，只有它参与「一异即分」；视觉、控制、界面与小地图属于玩家本机，单独保存、随时可改，在游戏暂停时也能直接调整并立即生效。
+                  <b className="font-medium text-foreground/80">配置是这样分工的：</b>世界配置（生成、迷雾、玩法元素与规则）属于世界；视觉、控制、界面属于玩家本机。但「是否计入一异即分」只由平衡度评审决定，与分类无关：影响平衡的项（生成/迷雾能见度/玩法元素、疾跑倍率与触发、小地图显示与传送等）共同组成指纹并在对局中锁定；不计指纹的项（灵敏度、FOV、配色、视角摇晃、雾气观感等）属个体适配，随时可改、游戏内实时生效。评审流程见仓库 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">docs/agents/config-balance.md</code>。
                 </div>
               </section>
             </div>
@@ -234,7 +234,12 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
               <div className="min-w-0 space-y-4">
                 <div className="rounded-[3px] border border-dashed bg-card/40 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
                   <Info className="mr-1 inline size-3.5 align-[-2px]" />
-                  {CATEGORY_META.find((c) => c.id === tab)?.description} 修改立即保存并生效，不改变任何世界的指纹与成绩赛道。
+                  {(() => {
+                    const keys = CATEGORY_KEYS[tab]
+                    const ranked = keys.filter((k) => isRankedKey(k)).length
+                    const local = keys.length - ranked
+                    return `${CATEGORY_META.find((c) => c.id === tab)?.description} 本页 ${ranked} 项影响平衡（计入「一异即分」指纹，对局中锁定），${local} 项不计指纹（仅本机、即时生效）。`
+                  })()}
                 </div>
                 <ConfigForm
                   key={tab}
@@ -281,7 +286,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                   </p>
                 </div>
                 <div className="rounded-[3px] border border-dashed p-3 text-[11px] leading-relaxed text-muted-foreground">
-                  <b className="font-medium text-foreground/80">游戏内也能改：</b>暂停时打开「画面与控制」，或点击游戏顶部的滑杆按钮，即可实时调整这里的所有选项。
+                  <b className="font-medium text-foreground/80">游戏内也能改：</b>暂停时打开「画面与控制」，或点击游戏顶部的滑杆按钮，即可实时调整不计指纹的本机项；影响平衡的项按开局时配置锁定。
                 </div>
               </aside>
             </div>

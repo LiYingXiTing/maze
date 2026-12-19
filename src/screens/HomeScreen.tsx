@@ -23,12 +23,12 @@ export function HomeScreen() {
 
   const best = React.useMemo(() => {
     const fp = pluginFingerprint(currentWorld.plugins)
-    const fps = new Set(['time', 'contest'].map((s) => fingerprintConfig(currentWorld.mode, s as 'time' | 'contest', currentWorld.config, fp)))
+    const fps = new Set(['time', 'contest'].map((s) => fingerprintConfig(currentWorld.mode, s as 'time' | 'contest', currentConfig, fp)))
     const rel = runs.filter((r) => r.status === 'finished' && fps.has(r.fingerprint))
     const times = rel.map((r) => r.timeMs).filter((n) => Number.isFinite(n))
     const scores = rel.filter((r) => r.score !== undefined).map((r) => r.score as number)
     return { time: times.length ? Math.min(...times) : null, score: scores.length ? Math.max(...scores) : null, count: rel.length }
-  }, [runs, currentWorld])
+  }, [runs, currentWorld, currentConfig])
 
   const stats = React.useMemo(() => summaryStats(currentWorld.mode, currentConfig), [currentWorld.mode, currentConfig])
   const netLabel = net.room ? `房间 ${net.room.code}` : net.connected ? '联机在线' : '局域网'

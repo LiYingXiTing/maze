@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { newSeed, useNet } from '@/lib/net'
-import { MODES, SESSIONS, CONTROL_SECTIONS, INTERFACE_SECTIONS, VISUAL_SECTIONS, categoryOfKey, combineConfig, featuresFor, fingerprintConfig, worldConfigOf } from '@/lib/config'
+import { MODES, SESSIONS, CONTROL_SECTIONS, INTERFACE_SECTIONS, VISUAL_SECTIONS, applyRankedPlayerSettings, categoryOfKey, combineConfig, featuresFor, fingerprintConfig, isRankedKey, worldConfigOf } from '@/lib/config'
 import { pluginFingerprint } from '@/lib/plugins'
 import { clamp, cn, formatTime, uid } from '@/lib/utils'
 import { ConfigForm } from '@/components/ConfigForm'
@@ -47,9 +47,15 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const clearToasts = useClearToasts()
   const { addRun, pop, runs: initialRuns, playerSettings, updatePlayerSettings } = app
 
-  // 世界配置来自本局负载（含准备页的临时调整）；视觉 / 控制 / 界面实时取自玩家配置，可随时修改
+  // 世界配置来自本局负载（含准备页的临时调整）。
+  // 影响平衡的玩家配置（疾跑、小地图等）以开局负载为准（联机时即房主下发的值，保证同局同赛道），对局中锁定；
+  // 仅本机适配 / 观感项（灵敏度、FOV、配色、视角摇晃）实时取自玩家配置，可随时修改。
   const worldCfg = React.useMemo(() => worldConfigOf(payload.config), [payload.config])
-  const cfg = React.useMemo(() => combineConfig(worldCfg, playerSettings), [worldCfg, playerSettings])
+  const runPlayerSettings = React.useMemo(
+    () => applyRankedPlayerSettings(playerSettings, payload.config),
+    [playerSettings, payload.config],
+  )
+  const cfg = React.useMemo(() => combineConfig(worldCfg, runPlayerSettings), [worldCfg, runPlayerSettings])
   const cfgRef = React.useRef(cfg)
   cfgRef.current = cfg
   const mode = payload.mode
@@ -61,8 +67,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const online = !!payload.roomCode
 
   const fp = React.useMemo(
-    () => fingerprintConfig(mode, sessionMode, worldCfg, pluginFingerprint(payload.plugins)),
-    [mode, sessionMode, worldCfg, payload.plugins],
+    () => fingerprintConfig(mode, sessionMode, cfg, pluginFingerprint(payload.plugins)),
+    [mode, sessionMode, cfg, payload.plugins],
   )
 
   // 进入对局前的个人最佳（用于结算页的「新纪录」标记），只在挂载时读取一次
@@ -249,6 +255,10 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
     if (cfg.sprintControl !== 'button' || cfg.sprintMultiplier <= 1) setSprint(false)
   }, [cfg.sprintControl, cfg.sprintMultiplier])
   const updateLiveField = React.useCallback((key: keyof MazeConfig, value: unknown) => {
+    if (isRankedKey(key)) {
+      toastRef.current('该项影响平衡，已按开局时的配置锁定；请在开局前于设置或准备页调整', { tone: 'warning' })
+      return
+    }
     const cat = categoryOfKey(key)
     if (cat === 'visual') updatePlayerSettings({ visual: { [key]: value } as Partial<VisualConfig> })
     else if (cat === 'control') updatePlayerSettings({ control: { [key]: value } as Partial<ControlConfig> })
@@ -737,7 +747,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   onClick={() => { setHelpOpen(false); setSettingsOpen((v) => !v) }}
                   className="mt-1 flex w-full items-center justify-between rounded-[3px] border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-left text-sm text-white/75 transition hover:bg-white/[0.06]"
                 >
-                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-white/50" />画面与控制（实时生效）</span>
+                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-white/50" />画面与控制<span className="text-[11px] text-white/40">本机项实时生效 · 平衡项开局锁定</span></span>
                   <ChevronUp className={cn('size-4 text-white/40 transition-transform', !settingsOpen && 'rotate-180')} />
                 </button>
                 {settingsOpen && (
@@ -770,9 +780,10 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                         defaultOpen={[settingsTab === 'visual' ? 'visual' : settingsTab === 'control' ? 'control' : 'minimap']}
                         allowCollapse={false}
                         sectionLayout="chips"
+                        lockRanked
                       />
                     </div>
-                    <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">修改立即保存并生效，不改变本局世界配置、指纹与成绩归档；世界配置的临时调整请在准备页「临时调整」中进行。</p>
+                    <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">本机项（灵敏度、FOV、配色、视角摇晃等）立即保存并生效，不改变本局指纹；影响平衡的项（疾跑、小地图等）按开局配置锁定，需在开局前于设置或准备页调整；世界配置的临时调整请在准备页「临时调整」中进行。</p>
                   </div>
                 )}
                 <button
@@ -865,7 +876,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   {sessionMode === 'time' && (
                     <p className="mt-2 text-[11px] leading-relaxed text-white/40">
                       {success
-                        ? '竞速模式只记录用时。每次完成或失败都会按当前配置指纹归档，可在「历史记录」中回看。'
+                        ? '竞速模式只记录用时。每次完成或失败都会按本局影响平衡的配置与指纹归档，可在「历史记录」中回看。'
                         : '竞速模式只记录用时，本局未完成——失败记录同样会归档，但不计入最佳用时。'}
                     </p>
                   )}

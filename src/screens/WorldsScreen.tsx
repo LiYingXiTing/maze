@@ -109,7 +109,7 @@ export function WorldsScreen() {
               const isCurrent = w.id === currentWorldId
               const mode = MODES[w.mode]
               const fp = pluginFingerprint(w.plugins)
-              const fps = new Set(['time', 'contest'].map((s) => fingerprintConfig(w.mode, s as 'time' | 'contest', w.config, fp)))
+              const fps = new Set(['time', 'contest'].map((s) => fingerprintConfig(w.mode, s as 'time' | 'contest', colors.cfg, fp)))
               const rel = runs.filter((r) => r.status === 'finished' && fps.has(r.fingerprint))
               const times = rel.map((r) => r.timeMs)
               const scores = rel.filter((r) => r.score !== undefined).map((r) => r.score as number)
@@ -238,7 +238,7 @@ export function WorldsScreen() {
           <Layers className="mt-0.5 size-4 shrink-0 text-foreground/60" />
           <span>
             <span className="font-medium text-foreground/85">世界 = 玩法 + 完整世界配置 + 插件。</span>
-            世界配置完整自包含；视觉、控制与界面在「设置」中由玩家单独管理。
+            世界配置完整自包含；「一异即分」由平衡度评审决定：世界配置中的平衡项与玩家配置中的疾跑、小地图等影响平衡项共同组成指纹，灵敏度/视觉等本机项不计入。
           </span>
         </div>
         <Button variant="ghost" className="press h-11 shrink-0 justify-start px-2 text-muted-foreground lg:h-7 sm:justify-center" onClick={() => push({ name: 'settings', tab: 'visual' })}>
@@ -269,7 +269,7 @@ export function WorldsScreen() {
           <Textarea
             value={importText}
             onChange={(e) => { setImportText(e.target.value); setImportError('') }}
-            placeholder='{ "format": "maze-world", "version": 1, "world": { ... } }'
+            placeholder='{ "format": "maze-world", "version": 2, "world": { ... } }'
             className="scrollbar-thin h-44 resize-none font-mono text-[11px] leading-relaxed"
             spellCheck={false}
           />

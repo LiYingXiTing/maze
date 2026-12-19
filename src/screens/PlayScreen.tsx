@@ -72,7 +72,7 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
   }, [net.room, net.isHost])
 
   const record = React.useMemo(() => {
-    const fp = fingerprintConfig(mode, sessionMode, activeWorld.config, pluginFp)
+    const fp = fingerprintConfig(mode, sessionMode, cfg, pluginFp)
     const rel = runs.filter((r) => r.fingerprint === fp && r.status === 'finished')
     const times = rel.map((r) => r.timeMs).filter((n) => Number.isFinite(n))
     const scores = rel.filter((r) => r.score !== undefined).map((r) => r.score as number)
@@ -82,7 +82,7 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
       bestTime: times.length ? Math.min(...times) : null,
       bestScore: scores.length ? Math.max(...scores) : null,
     }
-  }, [mode, sessionMode, activeWorld.config, pluginFp, runs])
+  }, [mode, sessionMode, cfg, pluginFp, runs])
 
   const stats = React.useMemo(() => summaryStats(mode, cfg), [mode, cfg])
 
@@ -365,7 +365,7 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
       </div>
 
       {/* 临时调整世界配置：只用于这一局，不写回世界 */}
-      <Sheet open={tempOpen} onClose={() => setTempOpen(false)} title="临时调整世界配置" description="基于当前世界配置临时修改，只用于这一局，不会写回世界；视觉、控制与界面属于玩家配置，可随时在设置或游戏内修改。">
+      <Sheet open={tempOpen} onClose={() => setTempOpen(false)} title="临时调整世界配置" description="基于当前世界配置临时修改，只用于这一局，不会写回世界。开局指纹由世界配置与玩家配置中所有影响平衡的项共同决定；视觉、个体适配项仍可在游戏内实时修改。">
         <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto p-3">
           <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
             <span className="rounded-[2px] border border-border/70 px-1.5 py-0.5">{currentWorld.name}</span>
