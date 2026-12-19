@@ -1,15 +1,41 @@
-import type { GameRun, MazeConfig, ModeId, SessionMode, UISettings, World, WorldPlugin } from './types'
-import { DEFAULT_CONFIG, finalizeConfig, migrateLegacyConfig, MODE_ORDER, oddSize, resolveConfig } from './config'
+import type { GameRun, MazeConfig, ModeId, PlayerSettings, UISettings, World, WorldConfig, WorldPlugin } from './types'
+import {
+  DEFAULT_CONFIG,
+  DEFAULT_WORLD_CONFIG,
+  clampSensitivity,
+  finalizeConfig,
+  finalizePlayerSettings,
+  finalizeWorldConfig,
+  fingerprintConfig,
+  legacyFingerprintV2,
+  migrateLegacyConfig,
+  worldConfigFromLegacyRun,
+  MODE_ORDER,
+  playerSettingsFromConfig,
+  SENSITIVITY_MAX,
+  SENSITIVITY_MIN,
+  worldConfigOf,
+} from './config'
+import { pluginFingerprint } from './plugins'
 import { uid } from './utils'
 
-const PREFIX = 'maze-worlds:v1:'
+const PREFIX = 'maze-worlds:v2:'
+const LEGACY_PREFIX = 'maze-worlds:v1:'
 const K = {
   worlds: PREFIX + 'worlds',
   current: PREFIX + 'current',
-  global: PREFIX + 'global-config',
+  player: PREFIX + 'player-config',
   runs: PREFIX + 'runs',
   ui: PREFIX + 'ui',
   seeded: PREFIX + 'seeded',
+}
+const LEGACY = {
+  worlds: LEGACY_PREFIX + 'worlds',
+  current: LEGACY_PREFIX + 'current',
+  global: LEGACY_PREFIX + 'global-config',
+  runs: LEGACY_PREFIX + 'runs',
+  ui: LEGACY_PREFIX + 'ui',
+  seeded: LEGACY_PREFIX + 'seeded',
 }
 
 function safeGet<T>(key: string, fallback: T): T {
@@ -25,14 +51,7 @@ function safeSet(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage unavailable */ }
 }
 
-/** 视角灵敏度倍率范围（基准 ×1.00 对应 0.0022 rad/px，触屏拖动再 ×1.25） */
-export const SENSITIVITY_MIN = 0.2
-export const SENSITIVITY_MAX = 4
-
-export function clampSensitivity(v: number) {
-  const n = Number.isFinite(v) ? v : 1
-  return Math.min(SENSITIVITY_MAX, Math.max(SENSITIVITY_MIN, n))
-}
+export { SENSITIVITY_MIN, SENSITIVITY_MAX, clampSensitivity }
 
 export function defaultUiSettings(): UISettings {
   return {
@@ -42,7 +61,6 @@ export function defaultUiSettings(): UISettings {
     backgroundZoom: 1,
     nickname: `旅人-${Math.floor(1000 + Math.random() * 9000)}`,
     serverUrl: '',
-    sensitivity: 1,
   }
 }
 
@@ -66,20 +84,18 @@ function starterFog(s: number) {
 
 function starterWorlds(): World[] {
   const now = Date.now()
-  const mk = (id: string, name: string, description: string, icon: string, mode: ModeId, config: World['config']): World => ({
-    id, name, description, icon, mode, config, createdAt: now, updatedAt: now, plugins: [],
+  const mk = (id: string, name: string, description: string, icon: string, mode: ModeId, config: Partial<WorldConfig>): World => ({
+    id, name, description, icon, mode,
+    config: finalizeWorldConfig({ ...DEFAULT_WORLD_CONFIG, ...config }),
+    createdAt: now, updatedAt: now, plugins: [],
   })
   return [
     mk('w-ember', '余烬回廊', '暖白石墙、低垂薄雾。第一次进入迷宫，从这里开始。', 'maze', 'basic', {
-      width: 31, height: 31, algorithm: 'dfs', ...starterFog(4), fov: 78, viewBob: 32, sprintMultiplier: 1.5,
-      wallColor: '#d9d2c3', floorColor: '#17181d', skyColor: '#090a0d',
-      minimapEnabled: true, minimapMode: 'compass', minimapRadius: 5, minimapExploredOnly: true, minimapTeleportEnabled: false,
+      width: 31, height: 31, algorithm: 'dfs', ...starterFog(4),
       waypointsEnabled: true, waypointTeleportEnabled: false, waypointEraseLimit: 6,
     }),
     mk('w-wraith', '雾中来客', '浓雾封锁了后半程。三只鬼在暗处醒来，别回头。', 'ghost', 'escape', {
-      width: 41, height: 41, algorithm: 'prim', ...starterFog(7), fov: 82, viewBob: 42, sprintMultiplier: 1.65,
-      wallColor: '#c7c2b6', floorColor: '#111217', skyColor: '#07070b',
-      minimapEnabled: true, minimapMode: 'compass', minimapRadius: 6, minimapExploredOnly: true,
+      width: 41, height: 41, algorithm: 'prim', ...starterFog(7),
       waypointsEnabled: true, waypointTeleportEnabled: false, waypointEraseLimit: 4,
       escapeGhosts: [
         { strength: 2, spawn: 'random' },
@@ -88,23 +104,17 @@ function starterWorlds(): World[] {
       ],
     }),
     mk('w-beans', '豆影迷踪', '金色豆子铺满回廊，三道幽灵的影子在拐角处晃动。', 'orbit', 'pacman', {
-      width: 29, height: 31, algorithm: 'kruskal', ...starterFog(2), fov: 80, viewBob: 28, sprintMultiplier: 1.7,
-      wallColor: '#d8cfb8', floorColor: '#14130f', skyColor: '#090907',
-      minimapEnabled: true, minimapMode: 'global', minimapExploredOnly: true, minimapTeleportEnabled: false,
+      width: 29, height: 31, algorithm: 'kruskal', ...starterFog(2),
       waypointsEnabled: true, waypointTeleportEnabled: false, waypointEraseLimit: 3,
       pacGhostCount: 3, pacGhostStrength: 2,
     }),
     mk('w-stack', '垂直回响', '三层不等大的迷宫上下堆叠，木质梯子把它们串成一座塔。', 'layers', 'layers', {
-      width: 27, height: 27, algorithm: 'dfs', ...starterFog(5), fov: 80, viewBob: 30, sprintMultiplier: 1.55,
-      wallColor: '#b8d1cc', floorColor: '#0f1517', skyColor: '#070c0d',
-      minimapEnabled: true, minimapMode: 'compass', minimapRadius: 5, minimapExploredOnly: true,
+      width: 27, height: 27, algorithm: 'dfs', ...starterFog(5),
       waypointsEnabled: true, waypointTeleportEnabled: true, waypointEraseLimit: 3,
       layerCount: 3, ladderDensity: 3, layerVariation: 45, layers: null,
     }),
     mk('w-atelier', '万象工坊', '豆子、幽灵与随机道具同时出现。一份可以继续改造的自定义世界。', 'sparkles', 'custom', {
-      width: 31, height: 31, algorithm: 'prim', ...starterFog(3), fov: 82, viewBob: 24, sprintMultiplier: 1.6,
-      wallColor: '#e0d6c7', floorColor: '#15141b', skyColor: '#09080e',
-      minimapEnabled: true, minimapMode: 'compass', minimapRadius: 5, minimapExploredOnly: true,
+      width: 31, height: 31, algorithm: 'prim', ...starterFog(3),
       waypointsEnabled: true, waypointTeleportEnabled: false, waypointEraseLimit: 3,
       pacGhostCount: 2, pacGhostStrength: 2,
       custom: { beans: true, pacGhosts: true, chasers: false, items: true, vertical: 'none', overlap: false, infinite: false },
@@ -112,38 +122,59 @@ function starterWorlds(): World[] {
   ]
 }
 
-/**
- * 全局配置保留 layers = null 的语义（自动参差），
- * 这样继承全局层配置的世界才能根据自己的基础尺寸与参差度重新派生每层。
- */
-export function normalizeGlobalConfig(raw: Partial<MazeConfig>): MazeConfig {
-  const clean = migrateLegacyConfig(raw)
-  const wantsAuto = clean.layers === null || clean.layers === undefined
-  const fin = finalizeConfig({ ...DEFAULT_CONFIG, ...clean, layers: wantsAuto ? null : clean.layers } as MazeConfig)
-  if (wantsAuto) fin.layers = null
-  return fin
+function normalizeStoredWorld(w: World): World {
+  return {
+    ...w,
+    mode: (MODE_ORDER as string[]).includes(w.mode) ? w.mode : 'basic',
+    config: finalizeWorldConfig(w.config),
+    plugins: Array.isArray(w.plugins) ? w.plugins : [],
+  }
 }
 
-export function loadGlobalConfig(): MazeConfig {
-  const raw = safeGet<Partial<MazeConfig> | null>(K.global, null)
-  if (!raw) return normalizeGlobalConfig({ ...DEFAULT_CONFIG })
-  return normalizeGlobalConfig(raw)
+/* ------------------------------------------------------------------ */
+/*  player settings (visual / control / interface, non-world)          */
+/* ------------------------------------------------------------------ */
+
+export function loadPlayerSettings(): PlayerSettings {
+  const saved = safeGet<Partial<PlayerSettings> | null>(K.player, null)
+  if (saved) return finalizePlayerSettings(saved)
+  // 从旧版全局配置与旧界面设置迁移一次
+  const legacyGlobal = safeGet<Record<string, unknown> | null>(LEGACY.global, null)
+  const legacyUi = safeGet<{ sensitivity?: number } | null>(LEGACY.ui, null)
+  const base = finalizeConfig({ ...DEFAULT_CONFIG, ...migrateLegacyConfig(legacyGlobal ?? {}) } as MazeConfig)
+  const player = playerSettingsFromConfig(base)
+  if (legacyUi && Number.isFinite(legacyUi.sensitivity)) player.control.sensitivity = clampSensitivity(legacyUi.sensitivity as number)
+  const fin = finalizePlayerSettings(player)
+  savePlayerSettings(fin)
+  return fin
 }
-export function saveGlobalConfig(cfg: MazeConfig) {
-  safeSet(K.global, normalizeGlobalConfig(cfg))
+export function savePlayerSettings(player: PlayerSettings) {
+  safeSet(K.player, finalizePlayerSettings(player))
 }
 
 export function loadWorlds(): World[] {
   const existing = safeGet<World[] | null>(K.worlds, null)
   if (Array.isArray(existing) && existing.length > 0) {
-    return existing.map((w) => ({
-      ...w,
-      mode: (MODE_ORDER as string[]).includes(w.mode) ? w.mode : 'basic',
-      config: w.config ?? {},
-      plugins: Array.isArray(w.plugins) ? w.plugins : [],
-    }))
+    return existing.map(normalizeStoredWorld)
   }
-  const seeded = safeGet<boolean>(K.seeded, false)
+  // 迁移旧版世界（覆盖字段 + 全局配置）为自包含的世界配置
+  const legacyWorlds = safeGet<World[] | null>(LEGACY.worlds, null)
+  if (Array.isArray(legacyWorlds) && legacyWorlds.length > 0) {
+    const legacyGlobal = safeGet<Record<string, unknown> | null>(LEGACY.global, null)
+    const baseFull = finalizeConfig({ ...DEFAULT_CONFIG, ...migrateLegacyConfig(legacyGlobal ?? {}) } as MazeConfig)
+    const migrated = legacyWorlds.map((w) => {
+      const rawCfg = migrateLegacyConfig(w.config ?? {})
+      const full = finalizeConfig({ ...baseFull, ...rawCfg } as MazeConfig)
+      const cfg: Partial<WorldConfig> = worldConfigOf(full)
+      cfg.layers = rawCfg.layers === undefined ? null : (rawCfg.layers as WorldConfig['layers'])
+      return normalizeStoredWorld({ ...w, config: finalizeWorldConfig(cfg) })
+    })
+    saveWorlds(migrated)
+    const cur = safeGet<string | null>(LEGACY.current, null)
+    if (cur && migrated.some((w) => w.id === cur)) saveCurrentWorldId(cur)
+    return migrated
+  }
+  const seeded = safeGet<boolean>(K.seeded, false) || safeGet<boolean>(LEGACY.seeded, false)
   const worlds = starterWorlds()
   if (!seeded) {
     saveWorlds(worlds)
@@ -157,26 +188,69 @@ export function saveWorlds(worlds: World[]) {
 }
 
 export function loadCurrentWorldId(fallback?: string): string {
-  return safeGet<string>(K.current, fallback ?? '')
+  return safeGet<string>(K.current, safeGet<string>(LEGACY.current, fallback ?? ''))
 }
 export function saveCurrentWorldId(id: string) {
   safeSet(K.current, id)
 }
 
+/**
+ * 把历史对局记录迁移到现行口径：
+ * - 配置补齐为新版字段（供记录页摘要展示）；
+ * - 旧版指纹（整份配置 v2）改写为现行世界配置指纹，使其仍能与当前世界/准备页/首页最佳成绩匹配。
+ */
+function migrateRunRecord(run: GameRun, worlds: World[]): GameRun {
+  const full = finalizeConfig({ ...DEFAULT_CONFIG, ...migrateLegacyConfig(run.config ?? {}) } as MazeConfig)
+  // 旧版 MazeConfig 不含 sensitivity（当时在界面设置里），重算旧指纹时要还原成旧字段集合
+  const legacyCfg: Record<string, unknown> = { ...full }
+  delete legacyCfg.sensitivity
+  const world = worlds.find((w) => w.id === run.worldId)
+  const pluginsFp = pluginFingerprint(world?.plugins)
+  let used: string | null = null
+  if (legacyFingerprintV2(run.mode, run.sessionMode, legacyCfg as unknown as MazeConfig, '') === run.fingerprint) used = ''
+  else if (pluginsFp && legacyFingerprintV2(run.mode, run.sessionMode, legacyCfg as unknown as MazeConfig, pluginsFp) === run.fingerprint) used = pluginsFp
+  if (used === null) return { ...run, config: full }
+  const wcfg = worldConfigFromLegacyRun(run.config)
+  return {
+    ...run,
+    config: full,
+    fingerprint: fingerprintConfig(run.mode, run.sessionMode, wcfg, used),
+  }
+}
+
 export function loadRuns(): GameRun[] {
-  const raw = safeGet<GameRun[]>(K.runs, [])
-  return Array.isArray(raw) ? raw : []
+  const worlds = safeGet<World[] | null>(K.worlds, null) ?? []
+  const saved = safeGet<GameRun[] | null>(K.runs, null)
+  if (Array.isArray(saved)) {
+    const migrated = saved.map((r) => migrateRunRecord(r, worlds))
+    saveRuns(migrated)
+    return migrated
+  }
+  const legacy = safeGet<GameRun[]>(LEGACY.runs, [])
+  if (Array.isArray(legacy) && legacy.length > 0) {
+    const migrated = legacy.map((r) => migrateRunRecord(r, worlds))
+    saveRuns(migrated)
+    return migrated
+  }
+  return []
 }
 export function saveRuns(runs: GameRun[]) {
   safeSet(K.runs, runs.slice(0, 600))
 }
 
 export function loadUiSettings(): UISettings {
-  const ui = { ...defaultUiSettings(), ...safeGet<Partial<UISettings>>(K.ui, {}) }
-  return { ...ui, sensitivity: clampSensitivity(ui.sensitivity) }
+  const saved = safeGet<Partial<UISettings> | null>(K.ui, null)
+  const legacy = safeGet<Partial<UISettings> | null>(LEGACY.ui, null)
+  const source = saved ?? legacy ?? {}
+  const ui = { ...defaultUiSettings(), ...source } as UISettings & { sensitivity?: number }
+  delete ui.sensitivity
+  if (!saved && legacy) saveUiSettings(ui)
+  return ui
 }
 export function saveUiSettings(ui: UISettings) {
-  safeSet(K.ui, ui)
+  const clean = { ...ui } as UISettings & { sensitivity?: number }
+  delete clean.sensitivity
+  safeSet(K.ui, clean)
 }
 
 export function newWorld(mode: ModeId = 'basic'): World {
@@ -187,7 +261,7 @@ export function newWorld(mode: ModeId = 'basic'): World {
     description: '在这里写下这个世界的规则与气质。',
     icon: mode === 'custom' ? 'sparkles' : 'maze',
     mode,
-    config: {},
+    config: finalizeWorldConfig({ ...DEFAULT_WORLD_CONFIG }),
     createdAt: now,
     updatedAt: now,
     plugins: [],
@@ -204,19 +278,18 @@ export function duplicateWorld(world: World): World {
   }
 }
 
-export function exportWorldBundle(world: World, globalCfg: MazeConfig) {
-  const resolved = resolveConfig(world.config, globalCfg)
+export function exportWorldBundle(world: World) {
   return {
     format: 'maze-world' as const,
-    version: 1 as const,
+    version: 2 as const,
     exportedAt: new Date().toISOString(),
-    note: '配置已完全展开，不依赖任何全局默认值；导入后世界自包含。',
+    note: '世界配置完整自包含：生成、迷雾与玩法规则都在文件里；视觉、控制与界面配置由玩家本机单独保存。',
     world: {
       name: world.name,
       description: world.description,
       icon: world.icon,
       mode: world.mode,
-      config: resolved,
+      config: finalizeWorldConfig(world.config),
       plugins: world.plugins ?? [],
     },
   }

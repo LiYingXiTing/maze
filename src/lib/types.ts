@@ -50,13 +50,17 @@ export interface CustomFeatures {
   infinite: boolean
 }
 
-export interface MazeConfig {
+/**
+ * 世界配置：只看这个世界本身——生成、迷雾、玩法元素与规则。
+ * 只有世界配置参与「一异即分」指纹；世界完整保存自己的世界配置。
+ */
+export interface WorldConfig {
   width: number
   height: number
   algorithm: AlgorithmId
   /** 每种生成算法各自的一组参数（未启用的算法也保存默认值） */
   algorithmParams: AlgorithmParamsMap
-  /** 迷雾：正式拆分为多个维度（开关 / 三段能见度 / 压暗 / 雾团 / 闪烁 / 染色） */
+  /** 迷雾：环境与规则维度（开关 / 三段能见度 / 压暗 / 雾团 / 闪烁 / 染色） */
   fogEnabled: boolean
   fogEarlyDistance: number
   fogMidDistance: number
@@ -65,27 +69,6 @@ export interface MazeConfig {
   fogMistOpacity: number
   fogPulse: number
   fogTint: number
-  minimapEnabled: boolean
-  minimapMode: MinimapMode
-  minimapRadius: number
-  minimapShowBeans: boolean
-  minimapShowItems: boolean
-  minimapShowGhosts: boolean
-  minimapShowChasers: boolean
-  minimapShowLadders: boolean
-  minimapShowPlayers: boolean
-  minimapShowPrevious: boolean
-  minimapExploredOnly: boolean
-  minimapShowWaypoints: boolean
-  minimapTeleportEnabled: boolean
-  wallColor: string
-  skyColor: string
-  floorColor: string
-  viewBob: number
-  fov: number
-  sprintMultiplier: number
-  /** 疾跑控制模式：按钮（现状）/ 摇杆渐进 / 摇杆离体 */
-  sprintControl: SprintControl
   waypointsEnabled: boolean
   waypointTeleportEnabled: boolean
   waypointEraseLimit: number
@@ -107,7 +90,54 @@ export interface MazeConfig {
   custom: CustomFeatures
 }
 
-export type ConfigOverrides = Partial<MazeConfig>
+/** 视觉配置：画面呈现，独立于世界保存，可随时调整且不改变世界指纹 */
+export interface VisualConfig {
+  wallColor: string
+  skyColor: string
+  floorColor: string
+  viewBob: number
+  fov: number
+}
+
+/** 控制配置：视角手感与疾跑控制 */
+export interface ControlConfig {
+  /** 视角灵敏度倍率（基准 ×1.00） */
+  sensitivity: number
+  sprintMultiplier: number
+  /** 疾跑控制模式：按钮（现状）/ 摇杆渐进 / 摇杆离体 */
+  sprintControl: SprintControl
+}
+
+/** 界面配置：小地图与 HUD 辅助显示 */
+export interface InterfaceConfig {
+  minimapEnabled: boolean
+  minimapMode: MinimapMode
+  minimapRadius: number
+  minimapShowBeans: boolean
+  minimapShowItems: boolean
+  minimapShowGhosts: boolean
+  minimapShowChasers: boolean
+  minimapShowLadders: boolean
+  minimapShowPlayers: boolean
+  minimapShowPrevious: boolean
+  minimapExploredOnly: boolean
+  minimapShowWaypoints: boolean
+  minimapTeleportEnabled: boolean
+}
+
+/** 非世界配置（玩家本机）：视觉 + 控制 + 界面，游戏内外都可随时修改 */
+export interface PlayerSettings {
+  visual: VisualConfig
+  control: ControlConfig
+  interface: InterfaceConfig
+}
+
+/** 引擎与配置表单使用的合并视图（世界配置 + 玩家配置） */
+export interface MazeConfig extends WorldConfig, VisualConfig, ControlConfig, InterfaceConfig {}
+
+export type DeepPartial<T> = {
+  [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K]
+}
 
 export interface WorldPlugin {
   id: string
@@ -125,7 +155,8 @@ export interface World {
   createdAt: number
   updatedAt: number
   mode: ModeId
-  config: ConfigOverrides
+  /** 世界只保存自己的世界配置 */
+  config: WorldConfig
   plugins?: WorldPlugin[]
 }
 
@@ -136,7 +167,6 @@ export interface UISettings {
   backgroundZoom: number
   nickname: string
   serverUrl: string
-  sensitivity: number
 }
 
 export interface ScoreLine {

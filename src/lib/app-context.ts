@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { GameRun, GameStartPayload, MazeConfig, ModeId, SessionMode, UISettings, World } from './types'
+import type { DeepPartial, GameRun, GameStartPayload, MazeConfig, ModeId, PlayerSettings, SessionMode, UISettings, World } from './types'
 
 export type Screen =
   | { name: 'home' }
@@ -7,7 +7,7 @@ export type Screen =
   | { name: 'worlds' }
   | { name: 'world-edit'; worldId?: string; mode?: ModeId }
   | { name: 'records'; focusFingerprint?: string }
-  | { name: 'settings'; tab?: 'general' | 'config' }
+  | { name: 'settings'; tab?: 'general' | 'visual' | 'control' | 'interface' }
   | { name: 'game'; payload: GameStartPayload }
 
 export interface StartOptions {
@@ -22,13 +22,16 @@ export interface StartOptions {
 }
 
 export interface AppContextValue {
-  globalConfig: MazeConfig
-  setGlobalConfig: (cfg: MazeConfig) => void
   worlds: World[]
   currentWorld: World
   currentWorldId: string
   setCurrentWorldId: (id: string) => void
-  resolvedCurrent: MazeConfig
+  /** 非世界配置（视觉 / 控制 / 界面，玩家本机），随时可改、不参与世界指纹 */
+  playerSettings: PlayerSettings
+  updatePlayerSettings: (patch: DeepPartial<PlayerSettings>) => void
+  resetPlayerSettings: () => void
+  /** 当前世界配置 + 玩家配置 的合并视图（传给引擎 / 预览） */
+  currentConfig: MazeConfig
   runs: GameRun[]
   addRun: (run: GameRun) => void
   clearRuns: () => void

@@ -27,11 +27,13 @@ import {
   type OverlapField,
 } from './maze'
 import {
+  clampSensitivity,
   deriveLayers,
   emptyStats,
   estimateParSteps,
   featuresFor,
   fogSeverity,
+  playerFieldsOf,
   maxChasersFor,
   scoreState,
   totalStages,
@@ -720,7 +722,7 @@ export class MazeEngine {
     this.features = featuresFor(this.mode, this.cfg)
     this.callbacks = opts.callbacks
     this.canvas = opts.canvas
-    this.sensitivity = opts.sensitivity ?? 1
+    this.sensitivity = clampSensitivity(opts.sensitivity ?? this.cfg.sensitivity ?? 1)
     this.sendNetState = opts.sendNetState
     this.hasTimer = this.sessionMode !== 'casual'
     this.hasScore = this.sessionMode === 'contest'
@@ -1993,7 +1995,32 @@ export class MazeEngine {
   }
 
   setSensitivity(v: number) {
-    this.sensitivity = v
+    this.sensitivity = clampSensitivity(v)
+  }
+
+  /**
+   * 游戏中随时更新非世界配置（视觉 / 控制 / 界面），立即生效。
+   * 世界配置不在此处修改：换世界配置需要基于世界配置另开一局。
+   */
+  applyLiveConfig(next: MazeConfig): boolean {
+    if (this.finished) return false
+    const cur = this.cfg
+    const player = playerFieldsOf(next)
+    let changed = false
+    for (const [k, v] of Object.entries(player)) {
+      if ((cur as unknown as Record<string, unknown>)[k] !== v) {
+        (cur as unknown as Record<string, unknown>)[k] = v
+        changed = true
+      }
+    }
+    const sens = clampSensitivity(next.sensitivity ?? 1)
+    if (sens !== this.sensitivity) { this.sensitivity = sens; changed = true }
+    if (this.cfg.sprintControl !== 'button' || this.cfg.sprintMultiplier <= 1) this.sprintToggle = false
+    if (!changed) return false
+    this.applyLayerPalette()
+    this.updateFog(0)
+    this.pushSnapshot(true)
+    return true
   }
 
   resize() {
