@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { EngineSnapshot } from '@/lib/engine'
+import type { EngineSnapshot, PreviousMapInfo } from '@/lib/engine'
 import type { MazeConfig } from '@/lib/types'
 import { clamp, hexToRgb01 } from '@/lib/utils'
 
@@ -35,11 +35,89 @@ function layoutFor(S: number, snap: EngineSnapshot, cfg: MazeConfig, pickMode: b
   const mode = minimapModeFor(snap, cfg, pickMode)
   if (mode === 'global') {
     const pad = Math.max(3, S * 0.035)
-    const cs = Math.max(0.4, Math.min((S - pad * 2) / map.w, (S - pad * 2) / map.h))
-    return { mode, cs, ox: (S - map.w * cs) / 2, oz: (S - map.h * cs) / 2, R: 0 }
+    // 无限世界：为「上一段地图」留出底部缩略图带
+    const hasPrev = !!(map.previous && cfg.minimapShowPrevious)
+    const mainH = hasPrev ? S * 0.72 : S
+    const cs = Math.max(0.4, Math.min((S - pad * 2) / map.w, (mainH - pad * 2) / map.h))
+    return { mode, cs, ox: (S - map.w * cs) / 2, oz: (mainH - map.h * cs) / 2, R: 0 }
   }
   const R = clamp(Math.round(cfg.minimapRadius), 3, 9)
   return { mode, cs: (S / 2 - 3) / (R + 0.5), ox: 0, oz: 0, R }
+}
+
+/** 绘制上一段已建好的迷宫缩略图（无限世界） */
+function drawPreviousThumb(
+  ctx: CanvasRenderingContext2D,
+  prev: PreviousMapInfo,
+  x: number, y: number, w: number, h: number,
+  wallColor: string,
+  label: string,
+) {
+  ctx.save()
+  ctx.fillStyle = 'rgba(7,8,11,0.86)'
+  rr(ctx, x, y, w, h, 3)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)'
+  ctx.lineWidth = 1
+  rr(ctx, x + 0.5, y + 0.5, w - 1, h - 1, 3)
+  ctx.stroke()
+  const pad = Math.max(2, Math.min(w, h) * 0.06)
+  const cs = Math.min((w - pad * 2) / prev.w, (h - pad * 2) / prev.h)
+  const ox = x + (w - prev.w * cs) / 2
+  const oy = y + (h - prev.h * cs) / 2
+  // 裁剪到缩略图内部
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x + 1.5, y + 1.5, w - 3, h - 3)
+  ctx.clip()
+  const eps = Math.max(0.2, cs * 0.12)
+  for (let z = 0; z < prev.h; z++) {
+    const row = z * prev.w
+    for (let away = 0; away < prev.w; away++) {
+      const idx = row + away
+      const d = prev.grid[idx]
+      if (d === 1) continue
+      const px = ox + away * cs
+      const pz = oy + z * cs
+      const vis = !!prev.visited[idx]
+      ctx.fillStyle = vis ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.05)'
+      ctx.fillRect(px, pz, cs + eps, cs + eps)
+    }
+  }
+  const wallVis = new Path2D()
+  const wallDim = new Path2D()
+  for (let z = 0; z < prev.h; z++) {
+    const row = z * prev.w
+    for (let cx = 0; cx < prev.w; cx++) {
+      if (prev.grid[row + cx] !== 1) continue
+      const vis = !!prev.visited[row + cx]
+      ;(vis ? wallVis : wallDim).rect(ox + cx * cs, oy + z * cs, cs + eps, cs + eps)
+    }
+  }
+  ctx.fillStyle = rgba(wallColor, 0.62)
+  ctx.fill(wallVis)
+  ctx.fillStyle = rgba(wallColor, 0.22)
+  ctx.fill(wallDim)
+  // 起点 / 出口小点
+  ctx.fillStyle = 'rgba(126,227,176,0.95)'
+  ctx.beginPath()
+  ctx.arc(ox + (prev.start[0] + 0.5) * cs, oy + (prev.start[1] + 0.5) * cs, Math.max(1.2, cs * 0.5), 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#ffc06e'
+  ctx.fillRect(ox + (prev.exit[0] + 0.4) * cs, oy + (prev.exit[1] + 0.4) * cs, Math.max(1.6, cs * 0.8), Math.max(1.6, cs * 0.8))
+  ctx.restore()
+  if (label) {
+    ctx.font = `600 ${Math.max(7, Math.round(h * 0.16))}px "Geist Variable", ui-sans-serif, system-ui, sans-serif`
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    const tw = ctx.measureText(label).width
+    ctx.fillStyle = 'rgba(7,8,11,0.72)'
+    rr(ctx, x + 2, y + 2, tw + 6, Math.max(10, h * 0.2), 2)
+    ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,0.62)'
+    ctx.fillText(label, x + 5, y + 3)
+  }
+  ctx.restore()
 }
 
 function rgba(hex: string, a: number) {
@@ -259,10 +337,18 @@ function drawMinimap(canvas: HTMLCanvasElement, snap: EngineSnapshot, cfg: MazeC
     ctx.restore()
   }
 
-  // 实体（仅在小地图显示实体时；引擎已按配置过滤）
-  if (cfg.minimapShowEntities) {
+  // 实体：每一类实体都有独立开关（引擎已过滤，这里再按配置兜底）
+  {
     const unit = L.mode === 'global' ? clamp(L.cs * 0.42, 1.35, 2.6) : 1
     for (const e of map.entities) {
+      const allowed =
+        (e.type === 'bean' && cfg.minimapShowBeans) ||
+        (e.type === 'item' && cfg.minimapShowItems) ||
+        (e.type === 'ghost' && cfg.minimapShowGhosts) ||
+        (e.type === 'chaser' && cfg.minimapShowChasers) ||
+        (e.type === 'ladder' && cfg.minimapShowLadders) ||
+        (e.type === 'player' && cfg.minimapShowPlayers)
+      if (!allowed) continue
       const px = projX(e.x)
       const pz = projZ(e.z)
       if (L.mode === 'global' && (px < -2 || pz < -2 || px > S + 2 || pz > S + 2)) continue
@@ -353,6 +439,17 @@ function drawMinimap(canvas: HTMLCanvasElement, snap: EngineSnapshot, cfg: MazeC
         ctx.textBaseline = 'middle'
         ctx.fillText(label, mx, mz + size * 0.04)
       }
+    }
+  }
+
+  // 无限世界：上一段地图（全局式占底部一条，罗盘式以角标缩略图叠在圆内底部）
+  if (map.previous && cfg.minimapShowPrevious) {
+    if (L.mode === 'global') {
+      const py = S * 0.728
+      drawPreviousThumb(ctx, map.previous, 4, py, S - 8, S - py - 4, cfg.wallColor, '上一段 · 已建成')
+    } else {
+      const inset = Math.max(40, S * 0.27)
+      drawPreviousThumb(ctx, map.previous, S / 2 - inset / 2, S - inset - S * 0.085, inset, inset, cfg.wallColor, '上一段')
     }
   }
 

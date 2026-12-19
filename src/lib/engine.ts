@@ -18,6 +18,7 @@ import {
   isWall,
   resolveCircle,
   pickCells,
+  collectOpenCells,
   nearestOpenCell,
   buildOverlapField,
   overlapWallAt,
@@ -30,6 +31,7 @@ import {
   emptyStats,
   estimateParSteps,
   featuresFor,
+  fogSeverity,
   maxChasersFor,
   scoreState,
   totalStages,
@@ -79,6 +81,15 @@ export interface MapEntity {
   symbol?: string
 }
 
+export interface PreviousMapInfo {
+  w: number
+  h: number
+  grid: Uint8Array
+  visited: Uint8Array
+  start: [number, number]
+  exit: [number, number]
+}
+
 export interface MapSnapshot {
   w: number
   h: number
@@ -89,6 +100,8 @@ export interface MapSnapshot {
   player: { x: number; z: number; dirX: number; dirZ: number }
   start: [number, number]
   exit: [number, number]
+  /** 无限世界：上一段已建成的地图（用于小地图展示） */
+  previous: PreviousMapInfo | null
 }
 
 export interface EffectView {
@@ -141,6 +154,10 @@ export interface EngineSnapshot {
   fog: { phase: number; strength: number; darkness: number; near: number; far: number }
   map: MapSnapshot
   remoteCount: number
+  /** 联机同行者列表（用于玩家间传送面板） */
+  remotes: { id: string; name: string; x: number; z: number; layer: number; stage: number }[]
+  /** 无限世界：是否可返回上一段 */
+  canReturnPrev: boolean
   status: 'playing' | 'finished' | 'failed'
   focusWall: WallFace | null
 }
@@ -204,7 +221,7 @@ interface BeanEntity {
   layer: number
   eaten: boolean
   mesh: THREE.Mesh
-  halo: THREE.Sprite
+  halo?: THREE.Sprite
   phase: number
 }
 
@@ -240,6 +257,8 @@ interface StageLayer {
   ladders: LadderInfo[]
   beans: BeanEntity[]
   items: ItemEntity[]
+  /** 空格索引 → 豆子（满铺后用于 O(1) 拾取判定） */
+  beanAt?: Map<number, BeanEntity>
 }
 
 interface Chaser {
@@ -678,6 +697,12 @@ export class MazeEngine {
   private lastCellForProgress = -1
   private layerProgress = 0
   private progress = 0
+  /** 无限营造：已经抵达过的最远段数（clearedNo 的最大值） */
+  private maxStageCleared = 0
+  /** 当前所在段是否属于「返回旧段回看」 */
+  private revisitStage = false
+  /** 每段已建迷宫的存档（用于小地图显示上一段与返回上一段） */
+  private stageMapArchive = new Map<number, PreviousMapInfo>()
 
   private tmpV1 = new THREE.Vector3()
   private tmpV2 = new THREE.Vector3()
@@ -888,8 +913,12 @@ export class MazeEngine {
     return Math.max(1, this.cfg.overlapStrandCount)
   }
 
-  private buildStage(stage: number, initial = false) {
+  private buildStage(stage: number, initial = false, opts?: { keepGear?: boolean; preserveStats?: boolean }) {
+    const savedStats = opts?.preserveStats ? { ...this.stats } : null
+    const savedElapsed = this.elapsedMs
+    const savedTimer = this.timerStarted
     this.stageIndex = stage
+    this.revisitStage = stage < this.maxStageCleared
     this.finalBreakdown = null
     this.stageSeed = this.currentStageSeed(stage)
     this.currentLayer = 0
@@ -913,8 +942,8 @@ export class MazeEngine {
     this.armorCount = 0
     this.pickaxeCharges = 0
     this.invulnerable = 0
-    if (stage > 0) {
-      // 进入新轮回时保留携带的护甲/镐子？清空更公平，也避免跨阶段膨胀
+    if (stage > 0 && !opts?.keepGear) {
+      // 进入新一段时清空携带的护甲/镐子，避免跨段膨胀；返回旧段时保留
       this.armorCount = 0
       this.pickaxeCharges = 0
     }
@@ -933,13 +962,14 @@ export class MazeEngine {
       const h = spec.height
       let field: OverlapField | null = null
       const cache: (MazeData | null)[] = []
+      const algoParams = this.cfg.algorithmParams?.[this.cfg.algorithm] ?? {}
       if (this.features.overlap) {
-        field = buildOverlapField(w, h, this.overlayStrands, this.cfg.algorithm, (this.stageSeed + i * 104729) >>> 0)
+        field = buildOverlapField(w, h, this.overlayStrands, this.cfg.algorithm, (this.stageSeed + i * 104729) >>> 0, algoParams)
         const base = materializeOverlap(field, 0)
         base.seed = (this.stageSeed + i * 7919) >>> 0
         cache[0] = base
       } else {
-        const maze = generateMaze(w, h, this.cfg.algorithm, (this.stageSeed + i * 7919) >>> 0)
+        const maze = generateMaze(w, h, this.cfg.algorithm, (this.stageSeed + i * 7919) >>> 0, algoParams)
         cache[0] = maze
       }
       const visited = new Uint8Array(w * h)
@@ -969,13 +999,19 @@ export class MazeEngine {
       this.pluginLines = []
       this.elapsedMs = 0
       this.timerStarted = false
+    } else if (savedStats) {
+      // 返回旧段 / 从旧段继续向前：保留全部累计统计与计时
+      this.stats = savedStats
+      this.elapsedMs = savedElapsed
+      this.timerStarted = savedTimer
+      this.stats.timeMs = savedElapsed
     } else {
       this.stats.beansTotal = this.beansTotalAll
     }
     this.stats.layersCount = this.layers.length
     this.stats.sixDof = this.features.sixDof
     this.stats.overlap = this.features.overlap
-    this.stats.livesLeft = 3
+    if (!savedStats) this.stats.livesLeft = 3
 
     // 颜色
     this.applyLayerPalette()
@@ -995,6 +1031,22 @@ export class MazeEngine {
     this.syncPortal()
     this.syncChunks(true)
     this.updateFog(0)
+    if (!this.stageMapArchive.has(stage)) this.archiveCurrentStage()
+  }
+
+  private archiveCurrentStage() {
+    if (this.layers.length === 0) return
+    const layer = this.layers[0]
+    const maze = layer.cache[0]
+    if (!maze) return
+    this.stageMapArchive.set(this.stageIndex, {
+      w: maze.w,
+      h: maze.h,
+      grid: maze.grid.slice(),
+      visited: layer.visited.slice(),
+      start: [maze.start[0], maze.start[1]],
+      exit: [maze.exit[0], maze.exit[1]],
+    })
   }
 
   private applyLayerPalette() {
@@ -1026,7 +1078,7 @@ export class MazeEngine {
 
   private clearBeansAndItems() {
     for (const layer of this.layers) {
-      for (const b of layer.beans) { b.mesh.removeFromParent(); b.halo.removeFromParent() }
+      for (const b of layer.beans) { b.mesh.removeFromParent(); b.halo?.removeFromParent() }
       for (const it of layer.items) { it.sprite.removeFromParent(); it.ring.removeFromParent() }
     }
     // 清空所有演员（包括上一阶段的梯子）
@@ -1126,41 +1178,52 @@ export class MazeEngine {
   }
 
   private spawnCollectibles(layer: StageLayer) {
+    // 返回旧段回看时不重新生成收集品：那一段已经被走过、拿过，避免重复刷分
+    if (this.revisitStage) return
     const base = layer.cache[0]!
     const w = base.w
     const h = base.h
     const layerIdx = layer.index
+    // 只排除起点、终点与梯子所在格：其余空地尽量全部铺上豆子
     const exclude = new Set<number>()
-    const markNear = (cx: number, cz: number, r: number) => {
-      for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
-        const x = cx + dx, z = cz + dz
-        if (x > 0 && z > 0 && x < w - 1 && z < h - 1) exclude.add(z * w + x)
-      }
-    }
-    markNear(base.start[0], base.start[1], 2)
-    markNear(base.exit[0], base.exit[1], 2)
+    exclude.add(base.start[1] * w + base.start[0])
+    exclude.add(base.exit[1] * w + base.exit[0])
     for (const l of layer.ladders) exclude.add(l.z * w + l.x)
 
     if (this.features.beans) {
-      const pathCells = base.pathCells || 1
-      const count = clamp(Math.round(pathCells * 0.34), 8, 150)
-      const cells = pickCells(base, count, hashString(`beans:${this.stageSeed}:${layerIdx}`) >>> 0, { exclude })
+      const MAX_BEANS = 3000
+      let cells = collectOpenCells(base, (x, z) => !exclude.has(z * w + x))
+      if (cells.length > MAX_BEANS) {
+        // 超大迷宫：均匀抽样铺满整张地图（而不是只堆在起点附近）
+        const stride = cells.length / MAX_BEANS
+        const sampled: [number, number][] = []
+        for (let i = 0; i < MAX_BEANS; i++) sampled.push(cells[Math.min(cells.length - 1, Math.floor(i * stride))])
+        cells = sampled
+      }
+      const haloEnabled = cells.length <= 700
       const haloMat = new THREE.SpriteMaterial({
         map: makeRadialTexture('rgba(255,206,100,0.95)'),
         transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending,
       })
+      const beanAt = new Map<number, BeanEntity>()
       cells.forEach(([cx, cz], i) => {
         const mesh = new THREE.Mesh(this.beanGeo, this.beanMat)
         mesh.position.set(cx + 0.5, 0.24, cz + 0.5)
-        const halo = new THREE.Sprite(haloMat)
-        halo.scale.set(0.22, 0.22, 1)
-        halo.position.set(0, 0, 0)
-        mesh.add(halo)
+        let halo: THREE.Sprite | undefined
+        if (haloEnabled) {
+          halo = new THREE.Sprite(haloMat)
+          halo.scale.set(0.22, 0.22, 1)
+          halo.position.set(0, 0, 0)
+          mesh.add(halo)
+        }
         this.actorGroup.add(mesh)
-        layer.beans.push({
+        const bean: BeanEntity = {
           id: `s${this.stageIndex}-l${layerIdx}-b${i}`, x: cx + 0.5, z: cz + 0.5, layer: layerIdx, eaten: false, mesh, halo, phase: (i * 1.7) % 6.28,
-        })
+        }
+        layer.beans.push(bean)
+        beanAt.set(cz * w + cx, bean)
       })
+      layer.beanAt = beanAt
     }
     if (this.features.items) {
       const pathCells = base.pathCells || 1
@@ -1998,12 +2061,30 @@ export class MazeEngine {
     const inputLen = Math.hypot(fwd, strafe)
     if (inputLen > 1) { fwd /= inputLen; strafe /= inputLen }
 
-    const sprinting = (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.sprintToggle) && cfg.sprintMultiplier > 1
+    // 疾跑：按配置的控制模式决定触发方式
+    //  - button：Shift / 疾跑键切换（现状）
+    //  - progressive：摇杆推得越深越接近疾跑（满推 = 疾跑，72% 以内为走路）
+    //  - detach：摇杆手柄推出底盘范围外的「疾跑球」时瞬间开启（由摇杆调用 setSprintToggle）
+    const keySprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+    let sprintFactor = 1
+    if (cfg.sprintMultiplier > 1) {
+      if (cfg.sprintControl === 'progressive') {
+        const mag = Math.min(1, Math.hypot(this.virtualMove.x, this.virtualMove.y))
+        const t = clamp((mag - 0.72) / 0.28, 0, 1)
+        sprintFactor = lerp(1, cfg.sprintMultiplier, t)
+        if (keySprint || this.sprintToggle) sprintFactor = Math.max(sprintFactor, cfg.sprintMultiplier)
+      } else {
+        // button 与 detach 都由布尔开关决定是否处于疾跑状态
+        const on = keySprint || this.sprintToggle
+        sprintFactor = on ? cfg.sprintMultiplier : 1
+      }
+    }
+    const sprinting = sprintFactor > 1.001
     let speedMul = 1
     if (this.hasEffect('swift1')) speedMul *= 1.25
     if (this.hasEffect('swift2')) speedMul *= 1.5
     if (this.hasEffect('slow1')) speedMul *= 0.72
-    const speed = BASE_SPEED * (sprinting ? cfg.sprintMultiplier : 1) * speedMul
+    const speed = BASE_SPEED * sprintFactor * speedMul
 
     if (inputLen > 0.01) {
       let dx = 0, dz = 0, dy = 0
@@ -2150,11 +2231,25 @@ export class MazeEngine {
         }
       }
     }
-    // 豆子
-    for (const b of layer.beans) {
-      if (b.eaten) continue
-      if (Math.abs(b.x - this.px) < 0.5 && Math.abs(b.z - this.pz) < 0.5 && Math.hypot(b.x - this.px, b.z - this.pz) < 0.48) {
-        if (this.collectBean(b, true)) { /* collected */ }
+    // 豆子：无磁铁时只查玩家身边 3×3 格（满铺豆子后 O(1)），有磁铁时才扫全量
+    if (magnet || !layer.beanAt) {
+      for (const b of layer.beans) {
+        if (b.eaten) continue
+        if (Math.abs(b.x - this.px) < 0.5 && Math.abs(b.z - this.pz) < 0.5 && Math.hypot(b.x - this.px, b.z - this.pz) < 0.48) {
+          this.collectBean(b, true)
+        }
+      }
+    } else {
+      const maze = this.maze
+      const pcx = Math.floor(this.px), pcz = Math.floor(this.pz)
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const cx = pcx + dx, cz = pcz + dz
+          if (cx < 0 || cz < 0 || cx >= maze.w || cz >= maze.h) continue
+          const b = layer.beanAt.get(cz * maze.w + cx)
+          if (!b || b.eaten) continue
+          if (Math.hypot(b.x - this.px, b.z - this.pz) < 0.48) this.collectBean(b, true)
+        }
       }
     }
     // 道具
@@ -2171,8 +2266,10 @@ export class MazeEngine {
     b.eaten = true
     b.mesh.visible = false
     if (byMe) {
-      this.stats.beansEaten += 1
-      this.emit({ type: 'net', payload: { type: 'bean', id: b.id } })
+      if (!this.revisitStage) {
+        this.stats.beansEaten += 1
+        this.emit({ type: 'net', payload: { type: 'bean', id: b.id } })
+      }
       this.pushSnapshot(false)
     }
     return true
@@ -2820,25 +2917,71 @@ export class MazeEngine {
       return
     }
     const clearedNo = this.stageIndex + 1
+    const revisit = this.stageIndex < this.maxStageCleared
+    if (revisit) {
+      // 从旧段再次走到出口：不重复结算奖励，继续向前回到已抵达的最远一段
+      this.archiveCurrentStage()
+      const nextIndex = this.stageIndex + 1
+      this.emit({ type: 'stage', stage: nextIndex + 1 })
+      this.emit({ type: 'toast', message: `继续向前 · 回到第 ${nextIndex + 1} 段`, tone: 'default' })
+      this.buildStage(nextIndex, false, { keepGear: true, preserveStats: true })
+      this.invulnerable = 1.5
+      return
+    }
     const clearBonus = 160 * clearedNo
     const allBeans = this.features.beans && this.stats.beansTotal > 0 && this.stats.beansEaten >= this.stats.beansTotal
     this.stats.stagesCleared = clearedNo
     this.stats.stageBonus += clearBonus
     const total = this.totalStages
     if (clearedNo < total) {
-      // 中间轮回：把本阶段豆子分并入累计，重置当前阶段统计
+      // 中间段：把本段豆子分并入累计，重置当前段统计；上一段已建好的地图保留
       if (this.features.beans) {
         this.stats.stageBonus += this.stats.beansEaten * 12 + (allBeans ? 120 : 0)
         this.stats.beansEaten = 0
       }
+      this.archiveCurrentStage()
+      this.maxStageCleared = Math.max(this.maxStageCleared, clearedNo)
       this.emit({ type: 'stage', stage: clearedNo + 1 })
-      this.emit({ type: 'toast', message: `第 ${clearedNo} 重已通过 · 新的迷宫正在生成（+${clearBonus}）`, tone: 'success' })
+      this.emit({ type: 'toast', message: `第 ${clearedNo} 段已建成 · 世界继续延伸（+${clearBonus}）`, tone: 'success' })
       this.buildStage(clearedNo, false)
       this.invulnerable = 1.5
       return
     }
-    // 最后一个阶段：保留当前豆子交给结算，stageBonus 只加轮回奖励
+    // 最后一段：保留当前豆子交给结算，stageBonus 只加营造奖励
     this.finishRun(true)
+  }
+
+  /** 无限世界：返回上一段已建好的回廊（保留统计与随身物品） */
+  returnToPreviousStage(): boolean {
+    if (!this.features.infinite || this.finished || this.stageIndex <= 0) return false
+    this.archiveCurrentStage()
+    const saved = { ...this.stats }
+    const target = this.stageIndex - 1
+    this.buildStage(target, false, { keepGear: true, preserveStats: true })
+    // buildStage 用传入的 savedStats 还原累计统计，这里再同步一遍避免差异
+    this.stats = saved
+    this.stats.layersCount = this.layers.length
+    this.stats.timeMs = this.elapsedMs
+    // 落点放在终点的相邻可通行格（站在出口旁但不会立刻再次触发通关）
+    const layerIdx = this.layers.length - 1
+    const maze = this.getMaze(layerIdx, 0)
+    const ex = maze.exit[0], ez = maze.exit[1]
+    let px = maze.start[0] + 0.5, pz = maze.start[1] + 0.5
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = ex + dx, nz = ez + dz
+      if (nx > 0 && nz > 0 && nx < maze.w - 1 && nz < maze.h - 1 && maze.grid[nz * maze.w + nx] === 0) {
+        px = nx + 0.5; pz = nz + 0.5
+        break
+      }
+    }
+    this.debugSetPos(px, pz, layerIdx)
+    this.invulnerable = 1.5
+    this.lastCellForProgress = -1
+    this.revisitStage = true
+    this.updateProgress(true)
+    this.pushSnapshot(true)
+    this.toast(`已回到第 ${target + 1} 段 · 已建好的回廊仍在`, 'default')
+    return true
   }
 
   private syncPortal() {
@@ -2852,12 +2995,11 @@ export class MazeEngine {
   }
 
   private updateFog(dt: number) {
-    const s = this.cfg.fogStrength
+    const cfg = this.cfg
     const pal = this.layers[this.currentLayer]?.spec
-    const skyHex = pal?.skyColor || this.cfg.skyColor
-    const wallHex = pal?.wallColor || this.cfg.wallColor
-    const floorHex = pal?.floorColor || this.cfg.floorColor
-    if (s <= 0) {
+    const skyHex = pal?.skyColor || cfg.skyColor
+    const wallHex = pal?.wallColor || cfg.wallColor
+    if (!cfg.fogEnabled) {
       this.fogState = { phase: 1, strength: 0, darkness: 0, near: 0.1, far: 420 }
       const fog = this.scene.fog as THREE.Fog
       fog.near = 0.1; fog.far = 420
@@ -2869,38 +3011,41 @@ export class MazeEngine {
       for (const sp of this.fogSprites) (sp.material as THREE.SpriteMaterial).opacity = 0
       return
     }
-    const sN = s / 10
     const p = this.progress
     const t1 = smoothstep(0.27, 0.42, p)
     const t2 = smoothstep(0.6, 0.74, p)
-    const earlyFar = lerp(38, 17, sN)
-    const midFar = lerp(68, 36, sN)
-    const lateFar = lerp(28, 6.5, sN)
+    const earlyFar = cfg.fogEarlyDistance
+    const midFar = cfg.fogMidDistance
+    const lateFar = cfg.fogLateDistance
     let far = lerp(lerp(earlyFar, midFar, t1), lateFar, t2)
-    const mistHex = mixHex(skyHex, wallHex, 0.1 + 0.16 * sN)
-    const lateHex = mixHex(skyHex, '#1d070c', 0.52 + 0.3 * sN)
+    const tint = cfg.fogTint / 100
+    const darknessN = cfg.fogDarkness / 100
+    const mistHex = mixHex(skyHex, wallHex, 0.05 + 0.22 * tint)
+    const lateHex = mixHex(skyHex, '#1d070c', 0.35 + 0.5 * darknessN)
     let colorHex = mixHex(mistHex, skyHex, t1)
     colorHex = mixHex(colorHex, lateHex, t2)
-    let darkness = t2 * (0.28 + 0.065 * s)
+    let darkness = t2 * darknessN * 0.95
     let near = far * lerp(0.18, 0.045, t2)
-    let phase = t2 > 0.5 ? 2 : t1 < 0.5 ? 0 : 1
+    const phase = t2 > 0.5 ? 2 : t1 < 0.5 ? 0 : 1
     if (this.hasEffect('blind')) {
       far = Math.min(far, 6.2)
       near = 1.1
       colorHex = mixHex(colorHex, '#05060a', 0.7)
       darkness = Math.max(darkness, 0.42)
     }
-    this.fogState = { phase, strength: s, darkness, near, far }
+    this.fogState = { phase, strength: fogSeverity(cfg), darkness, near, far }
     const fog = this.scene.fog as THREE.Fog
     fog.near = near; fog.far = far
     fog.color.set(colorHex)
     ;(this.scene.background as THREE.Color).set(colorHex)
-    const flicker = phase === 2 ? 0.86 + Math.sin(this.visualTime * 19) * 0.05 + Math.sin(this.visualTime * 7.3) * 0.07 : 1
+    const pulse = cfg.fogPulse / 100
+    const flicker = phase === 2 ? 1 + (Math.sin(this.visualTime * 19) * 0.05 + Math.sin(this.visualTime * 7.3) * 0.07) * pulse : 1
     this.hemi.intensity = (1.45 - darkness * 0.95) * (phase === 2 ? 0.96 : 1)
     this.dirLight.intensity = 1.1 - darkness * 0.55
     this.lantern.intensity = (15 + 6 * (1 - t1)) * flicker
     // 雾团
-    const fogOpacity = sN * (phase === 0 ? 0.085 : phase === 1 ? 0.03 : 0.075)
+    const mist = cfg.fogMistOpacity / 100
+    const fogOpacity = mist * (phase === 0 ? 0.21 : phase === 1 ? 0.075 : 0.18)
     const mistLight = mixHex(colorHex, wallHex, 0.35)
     for (let i = 0; i < this.fogSprites.length; i++) {
       const sp = this.fogSprites[i]
@@ -2911,7 +3056,6 @@ export class MazeEngine {
       const ang = u.angle + this.visualTime * u.speed
       const tx = this.px + Math.cos(ang) * u.radius + u.ox + Math.sin(this.visualTime * 0.2 + i) * 0.6
       const tz = this.pz + Math.sin(ang) * u.radius + Math.cos(this.visualTime * 0.17 + i) * 0.6
-      // 超过 20 格时重新拉回
       if (Math.hypot(sp.position.x - this.px, sp.position.z - this.pz) > 22) {
         sp.position.set(tx, u.y, tz)
       } else {
@@ -2921,7 +3065,6 @@ export class MazeEngine {
       if (sp.position.y === 0) sp.position.y = u.y
       m.rotation = Math.sin(this.visualTime * 0.1 + i) * 0.5 + u.speed * 4
     }
-    void floorHex
   }
 
   /* ------------------------------------------------------------------ */
@@ -2968,7 +3111,14 @@ export class MazeEngine {
     const layer = this.activeLayer
     if (layer) {
       for (const b of layer.beans) {
-        if (b.eaten) continue
+        if (b.eaten) {
+          if (b.mesh.visible) b.mesh.visible = false
+          continue
+        }
+        // 远处豆子不参与逐帧动画与绘制（大迷宫满铺时保持流畅）
+        const near = Math.abs(b.x - this.px) <= 24 && Math.abs(b.z - this.pz) <= 24
+        if (b.mesh.visible !== near) b.mesh.visible = near
+        if (!near) continue
         b.mesh.position.set(b.x, 0.24 + Math.sin(this.visualTime * 2.6 + b.phase) * 0.025, b.z)
         b.mesh.rotation.y = this.visualTime * 1.8 + b.phase
       }
@@ -3306,6 +3456,7 @@ export class MazeEngine {
   debugTrigger(action: string, arg?: unknown) {
     if (action === 'complete') { this.debugReachExitUntilDone(); return }
     if (action === 'fail') { this.finishRun(false, '调试失败'); return }
+    if (action === 'prevStage') { this.returnToPreviousStage(); return }
     if (action === 'item') { this.applyItem(arg as ItemId); return }
     if (action === 'phase') { this.resonateTo(arg as number); return }
     if (action === 'setSanity') { this.sanity = arg as number; this.updateActiveEchoes(true); this.syncChunks(true); return }
@@ -3360,23 +3511,69 @@ export class MazeEngine {
     })
   }
 
+  /** 联机：传送到某位同行者身边 */
+  teleportToPlayer(id: string): boolean {
+    if (this.finished) return false
+    if (!this.cfg.playerTeleportEnabled) {
+      this.toast('当前世界未开启玩家间传送', 'warning')
+      return false
+    }
+    const target = this.remotePlayers.get(id)
+    if (!target) {
+      this.toast('那位同行者已经不在这里了', 'warning')
+      return false
+    }
+    if (target.layer !== this.currentLayer || (target.stage ?? 0) !== this.stageIndex) {
+      this.toast(`「${target.name}」不在你当前的层/段`, 'warning')
+      return false
+    }
+    const maze = this.maze
+    const near = nearestOpenCell(maze, clamp(Math.floor(target.x), 0, maze.w - 1), clamp(Math.floor(target.z), 0, maze.h - 1), 8)
+    if (!near) {
+      this.toast('找不到可以落脚的格子', 'warning')
+      return false
+    }
+    this.px = near[0] + 0.5
+    this.pz = near[1] + 0.5
+    this.py = EYE_HEIGHT
+    this.stats.teleports += 1
+    this.timerStarted = true
+    this.revealAround(this.activeLayer, near[0], near[1], 3)
+    this.lastCellForProgress = -1
+    this.afterTeleportFx()
+    this.toast(`已传送到「${target.name}」身边`, 'success')
+    return true
+  }
+
   private buildMapSnapshot(): MapSnapshot {
     const maze = this.maze
     const layer = this.activeLayer
+    const cfg = this.cfg
     const marks: MapMark[] = []
     for (const m of this.marks) {
       if (m.layer !== this.currentLayer) continue
       marks.push({ ...m, erases: this.erasedCounts.get(`${m.layer}:${m.key}`) ?? m.erases })
     }
     const entities: MapEntity[] = []
-    if (this.cfg.minimapShowEntities) {
+    // 小地图实体逐类独立开关（不再有一个总开关）
+    if (cfg.minimapShowItems) {
       for (const it of layer.items) if (!it.taken) entities.push({ type: 'item', x: it.x, z: it.z, color: ITEM_DEFS[it.itemId].color, symbol: ITEM_DEFS[it.itemId].symbol })
+    }
+    if (cfg.minimapShowBeans) {
       for (const b of layer.beans) if (!b.eaten) entities.push({ type: 'bean', x: b.x, z: b.z, color: '#ffd166' })
+    }
+    if (cfg.minimapShowLadders) {
       for (const l of layer.ladders) entities.push({ type: 'ladder', x: l.x + 0.5, z: l.z + 0.5, color: '#79e2d0' })
+    }
+    if (cfg.minimapShowGhosts) {
       for (const g of this.pacGhosts) entities.push({ type: 'ghost', x: g.x, z: g.z, color: g.color })
+    }
+    if (cfg.minimapShowChasers) {
       for (const c of this.chasers) {
         if (this.timerStarted && this.chaserGrace <= 0) entities.push({ type: 'chaser', x: c.x, z: c.z, color: '#ff453a' })
       }
+    }
+    if (cfg.minimapShowPlayers) {
       for (const rp of this.remotePlayers.values()) {
         if (rp.layer === this.currentLayer && (rp.stage ?? 0) === this.stageIndex) entities.push({ type: 'player', x: rp.x, z: rp.z, color: '#6ee7ff' })
       }
@@ -3389,9 +3586,14 @@ export class MazeEngine {
     }
     const start = this.getMaze(this.currentLayer, 0).start
     const exit = this.getMaze(this.currentLayer, 0).exit
+    let previous: PreviousMapInfo | null = null
+    if (this.features.infinite && this.stageIndex > 0) {
+      const arch = this.stageMapArchive.get(this.stageIndex - 1)
+      if (arch) previous = { ...arch, grid: arch.grid, visited: arch.visited }
+    }
     return {
       w: maze.w, h: maze.h, grid: maze.grid, visited: layer.visited, marks, entities,
-      player: { x: this.px, z: this.pz, dirX, dirZ }, start, exit,
+      player: { x: this.px, z: this.pz, dirX, dirZ }, start, exit, previous,
     }
   }
 
@@ -3434,6 +3636,8 @@ export class MazeEngine {
       fog: { ...this.fogState },
       map: this.buildMapSnapshot(),
       remoteCount: this.remotePlayers.size,
+      remotes: [...this.remotePlayers.values()].map((rp) => ({ id: rp.id, name: rp.name, x: rp.x, z: rp.z, layer: rp.layer, stage: rp.stage ?? 0 })),
+      canReturnPrev: this.features.infinite && this.stageIndex > 0 && !this.finished,
       status: this.status,
       focusWall: aimed,
     }
