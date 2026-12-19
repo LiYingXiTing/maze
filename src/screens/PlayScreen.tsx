@@ -179,7 +179,7 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
       subtitle={`${currentWorld.name} · ${modeMeta.name} · ${session.name}`}
       onBack={pop}
       actions={
-        <Button variant="outline" size="sm" onClick={() => push({ name: 'world-edit', worldId: currentWorld.id })}>
+        <Button variant="outline" size="sm" className="h-11 sm:h-7" onClick={() => push({ name: 'world-edit', worldId: currentWorld.id })}>
           <Edit3 className="size-3.5" /><span className="hidden sm:inline">编辑世界</span><span className="sm:hidden">编辑</span>
         </Button>
       }
@@ -202,10 +202,45 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_336px] lg:items-start lg:gap-6">
         {/* 左列 */}
         <div className="min-w-0 space-y-6">
+          {/* 对局模式：先定是否计时/计分，再挑玩法 */}
+          <section>
+            <SectionTitle hint="是否计时、是否计分，由这里决定">对局模式</SectionTitle>
+            <div className={cn('grid grid-cols-3 gap-1.5 sm:gap-2', lockedByGuest && 'pointer-events-none opacity-50')}>
+              {SESSION_ORDER.map((id) => {
+                const s = SESSIONS[id]
+                const active = id === sessionMode
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setPlayDraft({ sessionMode: id })}
+                    className={cn(
+                      'press relative flex min-h-[86px] flex-col items-start gap-2 rounded-xl border px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                      'sm:min-h-0 sm:flex-row sm:items-start sm:gap-2.5 sm:p-3',
+                      active ? 'border-foreground/30 bg-accent/70' : 'border-border bg-card/55 active:bg-accent/35 sm:hover:bg-accent/35',
+                    )}
+                  >
+                    <span className={cn('mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border', active ? 'bg-background text-foreground' : 'bg-muted/50 text-muted-foreground')}>
+                      {SESSION_ICONS[id]}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5 text-[13.5px] font-medium whitespace-nowrap">
+                        {s.name}
+                        {active && <span className="size-1.5 rounded-full bg-[#f2a65a]" />}
+                      </span>
+                      <span className="mt-1 hidden text-[11px] leading-relaxed text-muted-foreground sm:block">{s.description}</span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
           {/* 玩法 */}
           <section>
             <SectionTitle hint="九种玩法 · 都建立在同一套行走与视角之上">选择玩法</SectionTitle>
-            <div className={cn('grid grid-cols-2 gap-2 sm:grid-cols-3', lockedByGuest && 'pointer-events-none opacity-50')}>
+            <div className={cn('grid grid-cols-1 gap-2 sm:grid-cols-3', lockedByGuest && 'pointer-events-none opacity-50')}>
               {MODE_ORDER.map((id) => {
                 const m = MODES[id]
                 const Icon = MODE_ICONS[id]
@@ -217,27 +252,31 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
                     aria-pressed={active}
                     onClick={() => setPlayDraft({ mode: id })}
                     className={cn(
-                      'group relative flex min-h-[104px] flex-col items-start gap-2 overflow-hidden rounded-xl border p-3 text-left transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                      active ? 'border-foreground/30 bg-accent/70 shadow-sm' : 'border-border bg-card/55 hover:border-border hover:bg-accent/35',
+                      'group press relative flex min-h-14 items-center gap-3 overflow-hidden rounded-xl border px-3 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                      'sm:min-h-[104px] sm:flex-col sm:items-start sm:gap-2 sm:p-3',
+                      active ? 'border-foreground/30 bg-accent/70 shadow-sm' : 'border-border bg-card/55 active:bg-accent/35 sm:hover:border-border sm:hover:bg-accent/35',
                     )}
                   >
-                    {active && (
-                      <span className="absolute top-2.5 right-2.5 grid size-4 place-items-center rounded-full bg-[#f2a65a] text-black">
-                        <Check className="size-3" strokeWidth={3} />
-                      </span>
-                    )}
                     <span
-                      className="inline-flex size-8 items-center justify-center rounded-lg border border-white/8 bg-white/[0.03] transition-transform group-hover:scale-105"
+                      className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-white/8 bg-white/[0.03] transition-transform sm:size-8 sm:group-hover:scale-105"
                       style={{ color: m.accent, boxShadow: active ? `0 0 24px -10px ${m.accent}` : undefined }}
                     >
-                      <Icon className="size-[17px]" />
+                      <Icon className="size-[18px] sm:size-[17px]" />
                     </span>
-                    <span className="min-w-0">
+                    <span className="min-w-0 flex-1 sm:flex-none">
                       <span className="flex items-baseline gap-1.5">
-                        <span className="text-[13.5px] font-medium">{m.name}</span>
-                        <span className="font-mono text-[9px] tracking-wider text-muted-foreground/60">{m.en}</span>
+                        <span className="text-[14.5px] font-medium sm:text-[13.5px]">{m.name}</span>
+                        <span className="hidden font-mono text-[9px] tracking-wider text-muted-foreground/60 sm:inline">{m.en}</span>
                       </span>
-                      <span className="mt-1 line-clamp-1 block text-[11px] text-muted-foreground">{m.tagline}</span>
+                      <span className="mt-0.5 line-clamp-1 block text-[12px] text-muted-foreground sm:mt-1 sm:text-[11px]">{m.tagline}</span>
+                    </span>
+                    <span
+                      className={cn(
+                        'grid size-5 shrink-0 place-items-center rounded-full border transition-colors sm:absolute sm:top-2.5 sm:right-2.5 sm:size-4',
+                        active ? 'border-transparent bg-[#f2a65a] text-black' : 'border-border text-transparent',
+                      )}
+                    >
+                      <Check className="size-3" strokeWidth={3} />
                     </span>
                   </button>
                 )
@@ -270,40 +309,6 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
                   </div>
                 ))}
               </div>
-            </div>
-          </section>
-
-          {/* 对局模式 */}
-          <section>
-            <SectionTitle hint="是否计时、是否计分，由这里决定">对局模式</SectionTitle>
-            <div className={cn('grid gap-2 sm:grid-cols-3', lockedByGuest && 'pointer-events-none opacity-50')}>
-              {SESSION_ORDER.map((id) => {
-                const s = SESSIONS[id]
-                const active = id === sessionMode
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setPlayDraft({ sessionMode: id })}
-                    className={cn(
-                      'relative flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                      active ? 'border-foreground/30 bg-accent/70' : 'border-border bg-card/55 hover:bg-accent/35',
-                    )}
-                  >
-                    <span className={cn('mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border', active ? 'bg-background text-foreground' : 'bg-muted/50 text-muted-foreground')}>
-                      {SESSION_ICONS[id]}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2 text-[13px] font-medium">
-                        {s.name}
-                        {active && <span className="size-1.5 rounded-full bg-[#f2a65a]" />}
-                      </span>
-                      <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">{s.description}</span>
-                    </span>
-                  </button>
-                )
-              })}
             </div>
           </section>
 
@@ -472,7 +477,7 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
 
         {/* 右列：世界摘要与纪录 */}
         <aside className="min-w-0 space-y-3 lg:sticky lg:top-5">
-          <div className="overflow-hidden rounded-xl border bg-card/70">
+          <div className="hidden overflow-hidden rounded-xl border bg-card/70 lg:block">
             <div className="border-b p-4">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-[10px] tracking-[0.18em] text-muted-foreground">本局世界 / WORLD</span>

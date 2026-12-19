@@ -64,11 +64,11 @@ export function PageShell({
       />
       <header className="safe-top relative z-20 shrink-0 border-b border-border/70 bg-background/75 backdrop-blur-xl">
         <div className={cn('mx-auto flex h-13 w-full items-center gap-2 px-2.5 sm:px-4', wide ? 'max-w-[1320px]' : 'max-w-[1080px]')}>
-          <Button variant="ghost" size="icon" onClick={onBack} aria-label="返回" className="shrink-0">
+          <Button variant="ghost" size="icon" onClick={onBack} aria-label="返回" className="press size-11 shrink-0">
             <ArrowLeft className="size-[18px]" />
           </Button>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[15px] font-semibold tracking-tight">{title}</h1>
+            <h1 className="truncate text-[16px] font-semibold tracking-tight">{title}</h1>
             {subtitle && <div className="truncate text-[11px] text-muted-foreground">{subtitle}</div>}
           </div>
           {headerCenter && <div className="hidden md:block">{headerCenter}</div>}
@@ -89,7 +89,7 @@ export function SectionTitle({ children, hint, className }: { children: React.Re
   return (
     <div className={cn('mb-2.5 flex items-end justify-between gap-3', className)}>
       <h2 className="text-[13px] font-medium tracking-wide text-foreground/90">{children}</h2>
-      {hint && <span className="text-[11px] text-muted-foreground">{hint}</span>}
+      {hint && <span className="hidden text-[11px] text-muted-foreground sm:inline">{hint}</span>}
     </div>
   )
 }
