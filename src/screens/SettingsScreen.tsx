@@ -89,23 +89,23 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
     >
       {/* 页签 */}
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="inline-flex w-fit rounded-lg bg-muted p-0.5">
+        <div className="flex w-full rounded-lg bg-muted p-0.5 sm:w-fit">
           <button
             type="button" onClick={() => setTab('general')}
-            className={cn('inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium transition-colors', tab === 'general' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}
+            className={cn('press inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors', tab === 'general' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground')}
           >
             <Settings2 className="size-3.5" />界面与数据
           </button>
           <button
             type="button" onClick={() => setTab('config')}
-            className={cn('relative inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium transition-colors', tab === 'config' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground')}
+            className={cn('press relative inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors', tab === 'config' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground')}
           >
             <Database className="size-3.5" />全局配置
             {dirty && <span className="size-1.5 rounded-full bg-[#f2a65a]" />}
           </button>
         </div>
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-emerald-400" />本机自动保存</span>
+          <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-emerald-400" />界面设置即时保存</span>
           <span className="text-muted-foreground/40">·</span>
           <span>无需登录</span>
         </div>
@@ -122,12 +122,12 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
                   视觉上无限延伸的俯视迷宫。它会随当前世界的墙、地与天空配色变化，这里控制旋转速度、方向与远近。
                 </p>
               </div>
-              <Button variant="ghost" size="xs" className="shrink-0 text-muted-foreground" onClick={() => updateUi({ backgroundSpeed: 34, backgroundDirection: 1, backgroundPaused: false, backgroundZoom: 1 })}>
+              <Button variant="ghost" className="press h-11 shrink-0 px-2 text-muted-foreground sm:h-7" onClick={() => updateUi({ backgroundSpeed: 34, backgroundDirection: 1, backgroundPaused: false, backgroundZoom: 1 })}>
                 <RotateCcw className="size-3" />恢复默认
               </Button>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-2 rounded-lg border bg-background/30 p-3">
+              <div className="space-y-2 rounded-lg bg-background/40 p-3">
                 <div className="flex items-center justify-between text-[12px]">
                   <span className="flex items-center gap-1.5 font-medium"><RotateCw className="size-3.5 text-muted-foreground" />旋转速度</span>
                   <span className="text-muted-foreground tabular">{ui.backgroundSpeed} / 100</span>
@@ -135,7 +135,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
                 <Slider value={ui.backgroundSpeed} min={0} max={100} step={1} onValueChange={(v) => updateUi({ backgroundSpeed: v })} aria-label="背景旋转速度" />
                 <div className="flex justify-between text-[10px] text-muted-foreground/60"><span>静止</span><span>缓慢</span><span>快速</span></div>
               </div>
-              <div className="space-y-2 rounded-lg border bg-background/30 p-3">
+              <div className="space-y-2 rounded-lg bg-background/40 p-3">
                 <div className="text-[12px] font-medium">旋转方向</div>
                 <Segmented
                   value={ui.backgroundDirection === 1 ? 'cw' : 'ccw'}
@@ -148,7 +148,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
                   <Switch checked={ui.backgroundPaused} onCheckedChange={(v) => updateUi({ backgroundPaused: v })} aria-label="暂停背景旋转" />
                 </div>
               </div>
-              <div className="space-y-2 rounded-lg border bg-background/30 p-3">
+              <div className="space-y-2 rounded-lg bg-background/40 p-3">
                 <div className="flex items-center justify-between text-[12px]">
                   <span className="flex items-center gap-1.5 font-medium"><ZoomIn className="size-3.5 text-muted-foreground" />背景缩放</span>
                   <span className="text-muted-foreground tabular">{Math.round(ui.backgroundZoom * 100)}%</span>
@@ -178,7 +178,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
             <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Gauge className="size-4 text-[#f2a65a]" />操控手感</h2>
             <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">鼠标锁定视角与触屏拖动视角共用同一灵敏度。</p>
             <div className="mt-4 space-y-3">
-              <div className="space-y-2 rounded-lg border bg-background/30 p-3">
+              <div className="space-y-2 rounded-lg bg-background/40 p-3">
                 <div className="flex items-center justify-between text-[12px]">
                   <span className="flex items-center gap-1.5 font-medium"><MousePointer2 className="size-3.5 text-muted-foreground" />视角灵敏度</span>
                   <span className="text-muted-foreground tabular">× {ui.sensitivity.toFixed(2)}</span>
@@ -186,7 +186,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
                 <Slider value={ui.sensitivity} min={0.4} max={2.2} step={0.05} onValueChange={(v) => updateUi({ sensitivity: Math.round(v * 100) / 100 })} aria-label="视角灵敏度" />
                 <div className="flex justify-between text-[10px] text-muted-foreground/60"><span>沉稳</span><span>标准</span><span>灵敏</span></div>
               </div>
-              <div className="grid gap-2 rounded-lg border bg-background/30 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
+              <div className="grid gap-2 rounded-lg bg-background/40 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
                 <div className="flex items-start gap-2"><Keyboard className="mt-0.5 size-3.5 shrink-0" /><span><b className="font-medium text-foreground/80">电脑：</b>WASD / 方向键移动，点击画面锁定鼠标或按住拖动看向，Shift 疾跑，E 交互（梯子 / 镐子），Q 标记路标，X 抹去路标，T 路标传送，R 相位共鸣，Z / C 翻滚（六自由度），Esc 暂停。</span></div>
                 <div className="flex items-start gap-2"><MousePointer2 className="mt-0.5 size-3.5 shrink-0" /><span><b className="font-medium text-foreground/80">手机：</b>左下摇杆移动，在画面上拖动看向；右下按钮负责疾跑、路标、镐子与攀爬；小地图可直接点击传送（若已开启）。</span></div>
               </div>
@@ -226,15 +226,15 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
             <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Database className="size-4 text-[#f2a65a]" />数据管理</h2>
             <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">所有数据保存在当前浏览器本地。世界文件可跨设备迁移；历史记录按配置归档，不随世界删除而丢失。</p>
             <div className="mt-4 grid grid-cols-3 gap-2">
-              <div className="rounded-lg border bg-background/30 px-2.5 py-2">
+              <div className="rounded-lg bg-background/40 px-2.5 py-2">
                 <div className="text-[10px] text-muted-foreground">世界</div>
                 <div className="mt-0.5 text-[17px] font-semibold tabular">{worlds.length}</div>
               </div>
-              <div className="rounded-lg border bg-background/30 px-2.5 py-2">
+              <div className="rounded-lg bg-background/40 px-2.5 py-2">
                 <div className="text-[10px] text-muted-foreground">计时对局</div>
                 <div className="mt-0.5 text-[17px] font-semibold tabular">{runs.length}</div>
               </div>
-              <div className="rounded-lg border bg-background/30 px-2.5 py-2">
+              <div className="rounded-lg bg-background/40 px-2.5 py-2">
                 <div className="text-[10px] text-muted-foreground">全局覆盖</div>
                 <div className="mt-0.5 text-[17px] font-semibold tabular">{Object.keys(DEFAULT_CONFIG).length}<span className="text-[11px] font-normal text-muted-foreground"> 项字段</span></div>
               </div>
