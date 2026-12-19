@@ -177,7 +177,7 @@ export const MODES: Record<ModeId, ModeMeta> = {
     accent: '#ff9ccf',
     depth: '空间',
     duration: '约 2–5 分钟',
-    rules: ['拖动视角可 360° 自由旋转，无俯仰限制', '移动方向严格跟随摄像机朝向', '墙体加高，视角摇晃自动关闭，Z / C 可翻滚'],
+    rules: ['拖动视角可 360° 自由旋转，无俯仰限制', '移动方向严格跟随摄像机朝向', '迷宫由 1×1×1 方块砌成，可向上飞到升限后越过墙顶', '视角摇晃自动关闭，Z / C 可翻滚'],
   },
   infinite: {
     id: 'infinite',
@@ -543,7 +543,7 @@ export function scoreState(mode: ModeId, sessionMode: SessionMode, cfg: MazeConf
     add('纵深奖励', `${stats.layersCount} 层高塔`, (stats.layersCount - 1) * 140)
   }
   if (f.sixDof) {
-    add('空间难度', '六自由度 · 墙体高度 ' + cfg.sixdofWallHeight.toFixed(1), 320)
+    add('空间难度', '六自由度 · 飞行升限 ' + cfg.sixdofWallHeight.toFixed(1) + ' 格', 320)
   }
   if (f.overlap) {
     add('残存理智', `${Math.round(stats.sanityLeft)} × 6`, stats.sanityLeft * 6)
@@ -737,8 +737,8 @@ export const CONFIG_SECTIONS: SectionMeta[] = [
   {
     id: 'sixdof',
     title: '六自由度适配',
-    description: '视角摇晃自动关闭，移动方向跟随摄像机；墙体加高避免飞出回廊。',
-    fields: [{ key: 'sixdofWallHeight', label: '墙体高度', type: 'slider', min: 4, max: 8, step: 0.5, unit: '格' }],
+    description: '视角无限制旋转、移动严格跟随摄像机；墙体仍是 1×1×1 的方块，飞得够高就能越过墙顶。',
+    fields: [{ key: 'sixdofWallHeight', label: '飞行升限', type: 'slider', min: 4, max: 8, step: 0.5, unit: '格' }],
   },
   {
     id: 'infinite',
@@ -810,7 +810,7 @@ export function summaryStats(mode: ModeId, cfg: MazeConfig): SummaryStat[] {
   if (f.pacGhosts) out.push({ label: '幽灵', value: `${cfg.pacGhostCount} 只 · ${GHOST_STRENGTH_LABELS[cfg.pacGhostStrength - 1]}` })
   if (f.chasers) out.push({ label: '追猎者', value: `${cfg.escapeGhosts.length} 只` })
   if (f.items) out.push({ label: '道具', value: '16 种随机' })
-  if (f.sixDof) out.push({ label: '墙体高度', value: `${cfg.sixdofWallHeight.toFixed(1)}` })
+  if (f.sixDof) out.push({ label: '飞行升限', value: `${cfg.sixdofWallHeight.toFixed(1)} 格` })
   if (f.infinite) out.push({ label: '轮回', value: cfg.infiniteNextCount === -1 ? '无限' : `${cfg.infiniteNextCount} 次后续` })
   if (mode === 'custom') out.push({ label: '元素', value: customFeatureLabels(cfg.custom).join(' + ') || '纯迷宫' })
   return out

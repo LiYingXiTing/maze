@@ -68,6 +68,7 @@ export interface MazeConfig {
   layers: LayerSpec[] | null
   overlapStrandCount: number
   overlapFear: number
+  /** 六自由度最高飞行高度（墙始终为 1×1×1 正方体）；沿用了旧的字段名以兼容既有存档 */
   sixdofWallHeight: number
   /** -1 表示无限 */
   infiniteNextCount: number

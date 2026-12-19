@@ -15,9 +15,10 @@ const ROWS = 31
 const P = COLS * 2
 const Q = ROWS * 2
 
-const WALL_H = 1.15
-const EYE_H = WALL_H + 1.5    // 站在墙顶，再往上一个人的高度
+/** 塔楼的每一个墙块都是 1×1×1 的正方体 */
 const CELL = 1
+const WALL_H = CELL
+const EYE_H = WALL_H + 1.5    // 站在墙顶，再往上一个人的高度
 
 let gridCache: Uint8Array | null = null
 
@@ -168,7 +169,7 @@ export function MazeBackdrop({ wallColor, floorColor, skyColor, speed, direction
           if (Math.abs(cxr) > cz_ * tanHalf + 1.6) continue
           // 远处的墙顶在屏幕上的高度不足一像素，不必画
           if (d2 > 900) continue
-          cubes.push({ dx, dz, z: cz_, h: ((gx * 73856093) ^ (gz * 19349663)) % 23 === 0 ? WALL_H * 1.55 : WALL_H })
+          cubes.push({ dx, dz, z: cz_, h: WALL_H })
         }
       }
       cubes.sort((a, b) => b.z - a.z)
