@@ -16,7 +16,7 @@ import {
   generateMaze,
   reopenMaze,
   isWall,
-  collides,
+  resolveCircle,
   pickCells,
   nearestOpenCell,
   buildOverlapField,
@@ -289,13 +289,17 @@ interface RemoteAvatar {
 
 const CHUNK = 16
 const CHUNK_RADIUS = 5
-const BASE_SPEED = 3.7
-const PLAYER_RADIUS = 0.27
+/** 行走速度参考 v0.5.1：SPEED 6.0 / CELL 4 = 1.5 格/秒 */
+const BASE_SPEED = 1.5
+/** 玩家碰撞半径参考 v0.5.1：0.55 / CELL 4 = 0.1375 格 */
+const PLAYER_RADIUS = 0.1375
 /** 每个墙格都是 1×1×1 的正方体，竖向尺寸与水平格宽一致 */
 const WALL_HEIGHT = 1.0
 /** 旧版世界以 3 格高为基准，人物/道具/传送门的竖向尺寸按此比例折算，保证比例协调 */
 const VERT = WALL_HEIGHT / 3
 const EYE_HEIGHT = 1.62 * VERT
+/** 触屏拖动视角相对鼠标的倍率（参考 v0.5.1 的触屏 ×1.2 加成） */
+const TOUCH_LOOK_SCALE = 1.25
 const SIXDOF_MIN_Y = 0.34
 const ARROW_SYMBOLS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖']
 export const MARK_SYMBOLS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', ...ARROW_SYMBOLS]
@@ -1425,11 +1429,6 @@ export class MazeEngine {
     return isWall(maze, x, z)
   }
 
-  private collidesAt(x: number, z: number) {
-    if (this.hasEffect('phase')) return false
-    return collides(this.maze, x, z, PLAYER_RADIUS)
-  }
-
   private snapPlayerToOpen() {
     const maze = this.maze
     const cx = clamp(Math.floor(this.px), 0, maze.w - 1)
@@ -1840,7 +1839,7 @@ export class MazeEngine {
       const dx = e.clientX - this.touchLook.x
       const dy = e.clientY - this.touchLook.y
       this.touchLook.x = e.clientX; this.touchLook.y = e.clientY
-      this.applyLook(dx * 1.25, dy * 1.25)
+      this.applyLook(dx * TOUCH_LOOK_SCALE, dy * TOUCH_LOOK_SCALE)
     }
   }
 
@@ -2052,17 +2051,19 @@ export class MazeEngine {
 
   private movePlayer(dx: number, dz: number, dy: number, dt: number, sprinting: boolean) {
     const maze = this.maze
+    const phase = this.hasEffect('phase')
     const ox = this.px, oy = this.py, oz = this.pz
     if (this.features.sixDof) {
-      // 六自由度：高于墙顶时可自由飞越迷宫；贴地时与普通模式一样做水平轴分离碰撞
+      // 六自由度：高于墙顶时可自由飞越迷宫；贴地时与普通模式一样做圆 vs 墙体推出
       const nextY = clamp(this.py + dy, SIXDOF_MIN_Y, Math.max(SIXDOF_MIN_Y, this.cfg.sixdofWallHeight))
       const aboveWalls = nextY > WALL_HEIGHT + 0.12
-      if (aboveWalls) {
+      if (aboveWalls || phase) {
         this.px += dx
         this.pz += dz
       } else {
-        if (!this.collidesAt(this.px + dx, this.pz)) this.px += dx
-        if (!this.collidesAt(this.px, this.pz + dz)) this.pz += dz
+        const [rx, rz] = resolveCircle(maze, this.px + dx, this.pz + dz, PLAYER_RADIUS)
+        this.px = rx
+        this.pz = rz
       }
       this.px = clamp(this.px, PLAYER_RADIUS, maze.w - PLAYER_RADIUS)
       this.pz = clamp(this.pz, PLAYER_RADIUS, maze.h - PLAYER_RADIUS)
@@ -2072,18 +2073,16 @@ export class MazeEngine {
       // 降落到墙格上方时停在墙顶，不会穿进正方体里
       this.py = overWall ? Math.max(nextY, WALL_HEIGHT + 0.16) : nextY
     } else {
-      const canX = !this.collidesAt(this.px + dx, this.pz)
-      const canZ = !this.collidesAt(this.px, this.pz + dz)
-      // 允许贴墙滑动
-      if (canX) this.px += dx
-      if (canZ) this.pz += dz
-      if (!canX && !canZ) {
-        // 尝试沿更宽松的一侧微调，提升转角手感
-        const tryX = !this.collidesAt(this.px + dx * 0.35, this.pz)
-        const tryZ = !this.collidesAt(this.px, this.pz + dz * 0.35)
-        if (tryX) this.px += dx * 0.35
-        if (tryZ) this.pz += dz * 0.35
+      if (phase) {
+        this.px += dx
+        this.pz += dz
+      } else {
+        const [rx, rz] = resolveCircle(maze, this.px + dx, this.pz + dz, PLAYER_RADIUS)
+        this.px = rx
+        this.pz = rz
       }
+      this.px = clamp(this.px, PLAYER_RADIUS, maze.w - PLAYER_RADIUS)
+      this.pz = clamp(this.pz, PLAYER_RADIUS, maze.h - PLAYER_RADIUS)
       this.py = EYE_HEIGHT
     }
     const moved = Math.hypot(this.px - ox, this.pz - oz, this.features.sixDof ? this.py - oy : 0)
@@ -2550,7 +2549,8 @@ export class MazeEngine {
     for (const g of this.chasers) {
       if (g.scatter > 0) { g.scatter -= dt; continue }
       if (!this.timerStarted || this.chaserGrace > 0) continue
-      const speed = 1.45 + g.strength * 0.24
+      // 速度按原 3.7 格/秒时的相对倍率折算，保持追逐难度不变
+      const speed = BASE_SPEED * (0.4 + g.strength * 0.06)
       this.stepGhost(g, speed, dt, bfs, false)
       this.updateGhostMesh(g.group, g.x, g.z, 0.1)
       // 碰撞（六自由度飞在墙顶之上时不会被地面的追猎者碰到）
@@ -2563,7 +2563,7 @@ export class MazeEngine {
 
     for (const g of this.pacGhosts) {
       if (g.scatter > 0) g.scatter -= dt
-      const speed = 1.15 + g.strength * 0.23
+      const speed = BASE_SPEED * (0.32 + g.strength * 0.06)
       this.stepGhost(g, speed, dt, bfs, true)
       this.updateGhostMesh(g.group, g.x, g.z, 0.02)
       if (this.invulnerable <= 0 && Math.hypot(g.x - this.px, g.z - this.pz) < 0.58) {

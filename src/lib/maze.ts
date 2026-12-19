@@ -232,6 +232,47 @@ export function collides(maze: MazeData, x: number, z: number, radius: number) {
   return false
 }
 
+/**
+ * 圆与网格墙的碰撞推出求解（参考 v0.5.1 的做法）：
+ * 找到圆与每个墙格 AABB 的最近点，若重叠就沿最近点法线把圆心推出，
+ * 推出后仍保留切向位移，因此贴墙移动会自然滑动。
+ */
+export function resolveCircle(maze: MazeData, x: number, z: number, radius: number): [number, number] {
+  const minX = Math.floor(x - radius)
+  const maxX = Math.floor(x + radius)
+  const minZ = Math.floor(z - radius)
+  const maxZ = Math.floor(z + radius)
+  for (let cz = minZ; cz <= maxZ; cz++) {
+    for (let cx = minX; cx <= maxX; cx++) {
+      if (!isWall(maze, cx, cz)) continue
+      const nx = clamp(x, cx, cx + 1)
+      const nz = clamp(z, cz, cz + 1)
+      const dx = x - nx
+      const dz = z - nz
+      const dist2 = dx * dx + dz * dz
+      if (dist2 >= radius * radius) continue
+      if (dist2 > 1e-8) {
+        const dist = Math.sqrt(dist2)
+        const push = radius - dist
+        x += (dx / dist) * push
+        z += (dz / dist) * push
+      } else {
+        // 圆心已落在墙格内部：沿最近的一条边推出
+        const toLeft = x - cx
+        const toRight = cx + 1 - x
+        const toTop = z - cz
+        const toBottom = cz + 1 - z
+        const minPen = Math.min(toLeft, toRight, toTop, toBottom)
+        if (minPen === toLeft) x = cx - radius
+        else if (minPen === toRight) x = cx + 1 + radius
+        else if (minPen === toTop) z = cz - radius
+        else z = cz + 1 + radius
+      }
+    }
+  }
+  return [x, z]
+}
+
 export function cellOf(x: number, z: number): [number, number] {
   return [Math.floor(x), Math.floor(z)]
 }
