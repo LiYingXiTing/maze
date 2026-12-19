@@ -291,8 +291,12 @@ const CHUNK = 16
 const CHUNK_RADIUS = 5
 const BASE_SPEED = 3.7
 const PLAYER_RADIUS = 0.27
-const EYE_HEIGHT = 1.62
-const WALL_HEIGHT = 3.0
+/** 每个墙格都是 1×1×1 的正方体，竖向尺寸与水平格宽一致 */
+const WALL_HEIGHT = 1.0
+/** 旧版世界以 3 格高为基准，人物/道具/传送门的竖向尺寸按此比例折算，保证比例协调 */
+const VERT = WALL_HEIGHT / 3
+const EYE_HEIGHT = 1.62 * VERT
+const SIXDOF_MIN_Y = 0.34
 const ARROW_SYMBOLS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖']
 export const MARK_SYMBOLS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', ...ARROW_SYMBOLS]
 
@@ -717,7 +721,7 @@ export class MazeEngine {
     this.scene.add(this.chunkGroup, this.markGroup, this.portalGroup, this.actorGroup, this.remoteGroup)
 
     this.stats = emptyStats(40)
-    this.beanGeo = new THREE.IcosahedronGeometry(0.085, 1)
+    this.beanGeo = new THREE.IcosahedronGeometry(0.06, 1)
     this.beanMat = new THREE.MeshBasicMaterial({ color: '#ffd166' })
     this.beanHaloMat = new THREE.SpriteMaterial({
       map: makeRadialTexture('rgba(255,205,96,0.9)'),
@@ -772,18 +776,18 @@ export class MazeEngine {
     const rng = makeRng(99)
     for (let i = 0; i < count; i++) {
       arr[i * 3] = (rng() - 0.5) * 26
-      arr[i * 3 + 1] = 0.25 + rng() * 3.2
+      arr[i * 3 + 1] = 0.08 + rng() * WALL_HEIGHT
       arr[i * 3 + 2] = (rng() - 0.5) * 26
     }
     dustGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3))
     this.dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({
-      color: 0xffe2b8, size: 0.035, transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true,
+      color: 0xffe2b8, size: 0.02, transparent: true, opacity: 0.5, depthWrite: false, sizeAttenuation: true,
     }))
     this.scene.add(this.dust)
 
     // 提灯
     this.lantern = new THREE.PointLight(0xffd2a0, 16, 11, 1.7)
-    this.lantern.position.set(0, 0.25, 0.15)
+    this.lantern.position.set(0, 0.09, 0.05)
     this.camera.add(this.lantern)
 
     // 雾团
@@ -802,8 +806,8 @@ export class MazeEngine {
       sp.userData = {
         angle: rng2() * Math.PI * 2,
         radius: 3 + rng2() * 11,
-        y: 0.7 + rng2() * 1.8,
-        scale: 5 + rng2() * 5,
+        y: 0.24 + rng2() * 0.62,
+        scale: 1.7 + rng2() * 1.7,
         speed: (rng2() - 0.5) * 0.12,
         ox: (rng2() - 0.5) * 2,
       }
@@ -830,41 +834,41 @@ export class MazeEngine {
       new THREE.OctahedronGeometry(0.28, 0),
       new THREE.MeshBasicMaterial({ color: '#ffbe73', transparent: true, opacity: 0.95 }),
     )
-    this.portalCore.position.y = 1.45
+    this.portalCore.position.y = 0.48
     this.portalGroup.add(this.portalCore)
 
     const ringMat = new THREE.MeshBasicMaterial({ color: '#ffb45e', transparent: true, opacity: 0.8, side: THREE.DoubleSide })
-    this.portalRingA = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.018, 8, 48), ringMat)
+    this.portalRingA = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.016, 8, 48), ringMat)
     this.portalRingA.rotation.x = -Math.PI / 2
-    this.portalRingA.position.y = 0.06
+    this.portalRingA.position.y = 0.02
     this.portalGroup.add(this.portalRingA)
-    this.portalRingB = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.012, 8, 40), ringMat.clone())
+    this.portalRingB = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.011, 8, 40), ringMat.clone())
     this.portalRingB.rotation.x = -Math.PI / 2
-    this.portalRingB.position.y = 0.9
+    this.portalRingB.position.y = 0.3
     this.portalGroup.add(this.portalRingB)
 
-    const beamGeo = new THREE.CylinderGeometry(0.09, 0.34, 9, 20, 1, true)
+    const beamGeo = new THREE.CylinderGeometry(0.08, 0.27, 3.0, 20, 1, true)
     this.portalBeam = new THREE.Mesh(
       beamGeo,
       new THREE.MeshBasicMaterial({ color: '#ffb45e', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }),
     )
-    this.portalBeam.position.y = 4.5
+    this.portalBeam.position.y = 1.5
     this.portalGroup.add(this.portalBeam)
 
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: coreTex, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }))
-    glow.scale.set(2.4, 2.4, 1)
-    glow.position.y = 1.4
+    glow.scale.set(0.8, 0.8, 1)
+    glow.position.y = 0.46
     this.portalGroup.add(glow)
 
     this.portalLight = new THREE.PointLight(0xffb060, 26, 12, 1.8)
-    this.portalLight.position.y = 1.6
+    this.portalLight.position.y = 0.53
     this.portalGroup.add(this.portalLight)
     this.startRing = new THREE.Mesh(
       new THREE.RingGeometry(0.3, 0.35, 40),
       new THREE.MeshBasicMaterial({ color: '#e9e2d0', transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
     )
     this.startRing.rotation.x = -Math.PI / 2
-    this.startRing.position.y = 0.02
+    this.startRing.position.y = 0.012
     this.scene.add(this.startRing)
   }
 
@@ -1093,23 +1097,23 @@ export class MazeEngine {
       for (const lad of layer.ladders) {
         const g = new THREE.Group()
         const wood = new THREE.MeshStandardMaterial({ color: '#c3925e', roughness: 0.72, metalness: 0.05, emissive: '#3a2414', emissiveIntensity: 0.35 })
-        const railGeo = new THREE.BoxGeometry(0.065, 2.5, 0.065)
+        const railGeo = new THREE.BoxGeometry(0.065, 0.84, 0.065)
         for (const side of [-0.23, 0.23]) {
           const rail = new THREE.Mesh(railGeo, wood)
-          rail.position.set(side, 1.25, 0)
+          rail.position.set(side, 0.42, 0)
           g.add(rail)
         }
         for (let r = 0; r < 7; r++) {
-          const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.05), wood)
-          rung.position.set(0, 0.28 + r * 0.34, 0)
+          const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), wood)
+          rung.position.set(0, 0.1 + r * 0.11, 0)
           g.add(rung)
         }
         const marker = new THREE.Mesh(
-          new THREE.TorusGeometry(0.2, 0.022, 8, 24),
+          new THREE.TorusGeometry(0.16, 0.018, 8, 24),
           new THREE.MeshBasicMaterial({ color: '#79e2d0', transparent: true, opacity: 0.85 }),
         )
         marker.rotation.x = Math.PI / 2
-        marker.position.y = 2.15
+        marker.position.y = 0.74
         g.add(marker)
         g.position.set(lad.x + 0.5, 0, lad.z + 0.5)
         this.actorGroup.add(g)
@@ -1143,9 +1147,9 @@ export class MazeEngine {
       })
       cells.forEach(([cx, cz], i) => {
         const mesh = new THREE.Mesh(this.beanGeo, this.beanMat)
-        mesh.position.set(cx + 0.5, 0.42, cz + 0.5)
+        mesh.position.set(cx + 0.5, 0.24, cz + 0.5)
         const halo = new THREE.Sprite(haloMat)
-        halo.scale.set(0.6, 0.6, 1)
+        halo.scale.set(0.22, 0.22, 1)
         halo.position.set(0, 0, 0)
         mesh.add(halo)
         this.actorGroup.add(mesh)
@@ -1165,10 +1169,10 @@ export class MazeEngine {
         const itemId = randomItemId(rng)
         const def = ITEM_DEFS[itemId]
         const sprite = this.getItemSprite(itemId)
-        sprite.position.set(cx + 0.5, 0.78, cz + 0.5)
+        sprite.position.set(cx + 0.5, 0.27, cz + 0.5)
         this.actorGroup.add(sprite)
         const ring = new THREE.Mesh(this.itemRingGeo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }))
-        ring.position.set(cx + 0.5, 0.03, cz + 0.5)
+        ring.position.set(cx + 0.5, 0.012, cz + 0.5)
         this.actorGroup.add(ring)
         layer.items.push({
           id: `s${this.stageIndex}-l${layerIdx}-i${i}`, x: cx + 0.5, z: cz + 0.5, layer: layerIdx, itemId, taken: false, sprite, ring, phase: i * 0.9,
@@ -1186,7 +1190,7 @@ export class MazeEngine {
     }
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: true })
     const sp = new THREE.Sprite(mat)
-    sp.scale.set(0.64, 0.64, 1)
+    sp.scale.set(0.24, 0.24, 1)
     sp.userData.itemId = itemId
     return sp
   }
@@ -1307,7 +1311,7 @@ export class MazeEngine {
     const x0 = cx * CHUNK, z0 = cz * CHUNK
     if (x0 >= maze.w || z0 >= maze.h || x0 + CHUNK <= 0 || z0 + CHUNK <= 0) return null
     const layer = this.activeLayer
-    const wh = this.features.sixDof ? this.cfg.sixdofWallHeight : WALL_HEIGHT
+    const wh = WALL_HEIGHT
     const wallPos: number[] = []
     const echoPos: number[][] = this.activeEchoes.map(() => [])
     for (let z = Math.max(0, z0); z < Math.min(maze.h, z0 + CHUNK); z++) {
@@ -1353,7 +1357,8 @@ export class MazeEngine {
       mesh.frustumCulled = false
       mesh.renderOrder = 2
       const d = this.dummy
-      const eh = wh * 0.93
+      // 回声迷宫同样是正方体墙，只是向内收了一圈
+      const eh = 0.84
       for (let i = 0; i < count; i++) {
         const x = arr[i * 2], z = arr[i * 2 + 1]
         d.position.set(x + 0.5, eh / 2, z + 0.5)
@@ -1506,7 +1511,7 @@ export class MazeEngine {
       const c = this.markGroup.children.pop() as THREE.Mesh
       c.removeFromParent()
     }
-    const plane = new THREE.PlaneGeometry(0.4, 0.5)
+    const plane = new THREE.PlaneGeometry(0.36, 0.44)
     for (const m of this.marks) {
       if (m.layer !== this.currentLayer) continue
       let tex = this.markTextures.get(m.symbol)
@@ -1516,7 +1521,7 @@ export class MazeEngine {
       }
       const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: true })
       const mesh = new THREE.Mesh(plane, mat)
-      mesh.position.set(m.wx + 0.5 + m.nx * 0.508, 1.62, m.wz + 0.5 + m.nz * 0.508)
+      mesh.position.set(m.wx + 0.5 + m.nx * 0.508, 0.52, m.wz + 0.5 + m.nz * 0.508)
       if (m.nx === 1) mesh.rotation.y = Math.PI / 2
       else if (m.nx === -1) mesh.rotation.y = -Math.PI / 2
       else if (m.nz === 1) mesh.rotation.y = 0
@@ -2049,13 +2054,23 @@ export class MazeEngine {
     const maze = this.maze
     const ox = this.px, oy = this.py, oz = this.pz
     if (this.features.sixDof) {
-      // 轴分离碰撞
-      if (!this.collidesAt(this.px + dx, this.pz)) this.px += dx
-      if (!this.collidesAt(this.px, this.pz + dz)) this.pz += dz
-      const maxY = this.cfg.sixdofWallHeight - 0.5
-      this.py = clamp(this.py + dy, 0.55, maxY)
+      // 六自由度：高于墙顶时可自由飞越迷宫；贴地时与普通模式一样做水平轴分离碰撞
+      const nextY = clamp(this.py + dy, SIXDOF_MIN_Y, Math.max(SIXDOF_MIN_Y, this.cfg.sixdofWallHeight))
+      const aboveWalls = nextY > WALL_HEIGHT + 0.12
+      if (aboveWalls) {
+        this.px += dx
+        this.pz += dz
+      } else {
+        if (!this.collidesAt(this.px + dx, this.pz)) this.px += dx
+        if (!this.collidesAt(this.px, this.pz + dz)) this.pz += dz
+      }
       this.px = clamp(this.px, PLAYER_RADIUS, maze.w - PLAYER_RADIUS)
       this.pz = clamp(this.pz, PLAYER_RADIUS, maze.h - PLAYER_RADIUS)
+      const cellX = clamp(Math.floor(this.px), 0, maze.w - 1)
+      const cellZ = clamp(Math.floor(this.pz), 0, maze.h - 1)
+      const overWall = maze.grid[cellZ * maze.w + cellX] === 1
+      // 降落到墙格上方时停在墙顶，不会穿进正方体里
+      this.py = overWall ? Math.max(nextY, WALL_HEIGHT + 0.16) : nextY
     } else {
       const canX = !this.collidesAt(this.px + dx, this.pz)
       const canZ = !this.collidesAt(this.px, this.pz + dz)
@@ -2418,7 +2433,7 @@ export class MazeEngine {
           color: PAC_COLORS[i % PAC_COLORS.length], strength: this.cfg.pacGhostStrength,
           scatter: 2.2, seed: i * 31 + 5, group,
         })
-        group.position.set(gx, 0.55, gz)
+        group.position.set(gx, 0.05, gz)
       }
     }
     this.stats.livesLeft = 3
@@ -2448,6 +2463,7 @@ export class MazeEngine {
     glow.scale.set(1.6, 1.6, 1)
     glow.position.y = 1.25
     g.add(glow)
+    g.scale.setScalar(VERT * 1.1)
     g.userData.index = index
     return g
   }
@@ -2478,6 +2494,7 @@ export class MazeEngine {
     }))
     halo.scale.set(1.5, 1.5, 1); halo.position.y = 0.58
     g.add(halo)
+    g.scale.setScalar(VERT * 1.15)
     return g
   }
 
@@ -2536,9 +2553,9 @@ export class MazeEngine {
       const speed = 1.45 + g.strength * 0.24
       this.stepGhost(g, speed, dt, bfs, false)
       this.updateGhostMesh(g.group, g.x, g.z, 0.1)
-      // 碰撞
-      const dy = this.features.sixDof ? Math.abs(this.py - 1.35) : 0
-      if (this.invulnerable <= 0 && Math.hypot(g.x - this.px, g.z - this.pz) < 0.62 && dy < 1.6) {
+      // 碰撞（六自由度飞在墙顶之上时不会被地面的追猎者碰到）
+      const dy = this.features.sixDof ? Math.abs(this.py - EYE_HEIGHT) : 0
+      if (this.invulnerable <= 0 && Math.hypot(g.x - this.px, g.z - this.pz) < 0.62 && dy < 0.7) {
         this.onCaughtByChaser(g)
         if (this.finished) return
       }
@@ -2559,7 +2576,7 @@ export class MazeEngine {
   private updateGhostMesh(group: THREE.Group, x: number, z: number, bobAmp: number) {
     group.position.x = x
     group.position.z = z
-    group.position.y = bobAmp > 0 ? 0.05 + Math.sin(this.visualTime * 3.1 + x) * bobAmp : 0
+    group.position.y = bobAmp > 0 ? 0.025 + Math.sin(this.visualTime * 3.1 + x) * bobAmp * 0.33 : 0.05
   }
 
   /**
@@ -2679,14 +2696,14 @@ export class MazeEngine {
   /*  interactions: ladder / pickaxe                                     */
   /* ------------------------------------------------------------------ */
 
-  getNearLadder(maxDist = 0.95): LadderInfo | null {
+  getNearLadder(maxDist = 1.15): LadderInfo | null {
     const layer = this.activeLayer
     let best: LadderInfo | null = null
     let bd = maxDist
     for (const l of layer.ladders) {
       const d = Math.hypot(l.x + 0.5 - this.px, l.z + 0.5 - this.pz)
       if (d < bd) {
-        if (this.features.sixDof && Math.abs(this.py - 1.4) > 2.4) continue
+        if (this.features.sixDof && Math.abs(this.py - EYE_HEIGHT) > 0.7) continue
         bd = d; best = l
       }
     }
@@ -2791,7 +2808,7 @@ export class MazeEngine {
       const dx = Math.abs(this.px - (ex[0] + 0.5))
       const dz = Math.abs(this.pz - (ex[1] + 0.5))
       const near = dx < 0.52 && dz < 0.52
-      const yOk = !this.features.sixDof || Math.abs(this.py - 1.4) < 1.75
+      const yOk = !this.features.sixDof || Math.abs(this.py - EYE_HEIGHT) < 0.6
       if (near && yOk) this.onReachExit()
     }
   }
@@ -2916,7 +2933,7 @@ export class MazeEngine {
     let bob = 0
     if (!this.features.sixDof && this.cfg.viewBob > 0) {
       const moving = this.started && !this.paused && !this.modalPaused && !this.finished && (Math.abs(this.virtualMove.x) + Math.abs(this.virtualMove.y) > 0.05 || [...this.keys].some((k) => ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown'].includes(k)))
-      if (moving) this.bobOffset = Math.sin(this.bobPhase * 2.1) * (this.cfg.viewBob / 100) * 0.085
+      if (moving) this.bobOffset = Math.sin(this.bobPhase * 2.1) * (this.cfg.viewBob / 100) * 0.085 * VERT
       else this.bobOffset = lerp(this.bobOffset, 0, Math.min(1, dt * 6))
       bob = this.bobOffset
     }
@@ -2930,7 +2947,6 @@ export class MazeEngine {
     this.camera.updateProjectionMatrix()
 
     // 地板跟随（按整数格吸附，纹理不滑动）
-    const wh = this.features.sixDof ? this.cfg.sixdofWallHeight : WALL_HEIGHT
     this.floorMesh.position.x = Math.round(this.px)
     this.floorMesh.position.z = Math.round(this.pz)
     this.dust.position.set(Math.round(this.px), 0, Math.round(this.pz))
@@ -2953,13 +2969,13 @@ export class MazeEngine {
     if (layer) {
       for (const b of layer.beans) {
         if (b.eaten) continue
-        b.mesh.position.set(b.x, 0.42 + Math.sin(this.visualTime * 2.6 + b.phase) * 0.07, b.z)
+        b.mesh.position.set(b.x, 0.24 + Math.sin(this.visualTime * 2.6 + b.phase) * 0.025, b.z)
         b.mesh.rotation.y = this.visualTime * 1.8 + b.phase
       }
       for (const it of layer.items) {
         if (it.taken) continue
-        it.sprite.position.set(it.x, 0.8 + Math.sin(this.visualTime * 2.2 + it.phase) * 0.08, it.z)
-        it.ring.position.set(it.x, 0.035, it.z)
+        it.sprite.position.set(it.x, 0.27 + Math.sin(this.visualTime * 2.2 + it.phase) * 0.027, it.z)
+        it.ring.position.set(it.x, 0.012, it.z)
         const s = 1 + Math.sin(this.visualTime * 3 + it.phase) * 0.08
         it.ring.scale.set(s, s, 1)
         ;(it.ring.material as THREE.MeshBasicMaterial).opacity = 0.4 + 0.2 * Math.sin(this.visualTime * 3 + it.phase)
@@ -2969,12 +2985,12 @@ export class MazeEngine {
     if (this.portalGroup && this.portalGroup.visible) {
       if (this.portalCore) {
         this.portalCore.rotation.y = this.visualTime * 1.3
-        this.portalCore.position.y = 1.42 + Math.sin(this.visualTime * 2.2) * 0.12
+        this.portalCore.position.y = 0.48 + Math.sin(this.visualTime * 2.2) * 0.04
       }
       if (this.portalRingA) this.portalRingA.rotation.z = this.visualTime * 0.7
       if (this.portalRingB) {
         this.portalRingB.rotation.z = -this.visualTime * 0.9
-        this.portalRingB.position.y = 0.9 + Math.sin(this.visualTime * 1.6) * 0.1
+        this.portalRingB.position.y = 0.3 + Math.sin(this.visualTime * 1.6) * 0.04
       }
       if (this.portalBeam) (this.portalBeam.material as THREE.MeshBasicMaterial).opacity = 0.12 + 0.05 * Math.sin(this.visualTime * 2.4)
       if (this.portalLight) this.portalLight.intensity = 22 + Math.sin(this.visualTime * 3) * 6
@@ -2983,12 +2999,12 @@ export class MazeEngine {
     for (const g of this.chasers) {
       const dx = this.px - g.x, dz = this.pz - g.z
       if (Math.hypot(dx, dz) > 0.01) g.group.rotation.y = Math.atan2(dx, dz)
-      g.group.position.y = 0.05 + Math.sin(this.visualTime * 2.8 + g.seed) * 0.07
+      g.group.position.y = 0.025 + Math.sin(this.visualTime * 2.8 + g.seed) * 0.025
     }
     for (const g of this.pacGhosts) {
       const dx = this.px - g.x, dz = this.pz - g.z
       if (Math.hypot(dx, dz) > 0.01) g.group.rotation.y = Math.atan2(dx, dz)
-      g.group.position.y = Math.sin(this.visualTime * 3.4 + g.seed) * 0.05
+      g.group.position.y = 0.05 + Math.sin(this.visualTime * 3.4 + g.seed) * 0.018
       g.group.position.x = g.x
       g.group.position.z = g.z
     }
@@ -2996,7 +3012,6 @@ export class MazeEngine {
     this.updateRemoteAvatars()
     // 尘埃漂移
     this.dust.rotation.y = this.visualTime * 0.01
-    void wh
   }
 
   private silhouetteVisibility() {
@@ -3039,9 +3054,11 @@ export class MazeEngine {
         halo.scale.set(1.8, 1.8, 1); halo.position.y = 1.0
         group.add(halo)
         const nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeNameTexture(p.name, '#d9f7ff'), transparent: true, depthWrite: false }))
-        nameSprite.scale.set(1.5, 0.375, 1)
-        nameSprite.position.y = 1.85
+        // 名字牌不跟着身体缩小，保持可读
+        nameSprite.scale.set(1.5 / VERT, 0.375 / VERT, 1)
+        nameSprite.position.y = 0.92 / VERT
         group.add(nameSprite)
+        group.scale.setScalar(VERT)
         this.remoteGroup.add(group)
         avatar = { group, name: p.name }
         this.remoteAvatars.set(id, avatar)
@@ -3228,6 +3245,7 @@ export class MazeEngine {
   debugTeleport(x: number, z: number) {
     this.px = x; this.pz = z; this.lastCellForProgress = -1
     this.timerStarted = true
+    if (this.features.sixDof) this.py = EYE_HEIGHT
     this.syncChunks(true)
   }
 
@@ -3238,7 +3256,7 @@ export class MazeEngine {
 
   getDebugState() {
     return {
-      px: this.px, pz: this.pz, yaw: this.yaw, layer: this.currentLayer, stage: this.stageIndex,
+      px: this.px, py: this.py, pz: this.pz, yaw: this.yaw, layer: this.currentLayer, stage: this.stageIndex,
       paused: this.paused, modalPaused: this.modalPaused, timerStarted: this.timerStarted, started: this.started,
       maze: { w: this.maze.w, h: this.maze.h, start: this.maze.start, exit: this.maze.exit, grid: this.maze.grid, dist: this.maze.dist },
       marks: this.marks, sanity: this.sanity, dominant: this.dominant, elapsedMs: this.elapsedMs,
@@ -3258,6 +3276,7 @@ export class MazeEngine {
       this.refreshWaypointMeshes()
     }
     this.px = x; this.pz = z; this.lastCellForProgress = -1; this.timerStarted = true
+    if (this.features.sixDof) this.py = EYE_HEIGHT
     this.revealAround(this.activeLayer, Math.floor(x), Math.floor(z), 3)
     this.syncChunks(true)
   }
@@ -3279,6 +3298,7 @@ export class MazeEngine {
       }
     }
     this.px = ex[0] + 0.5; this.pz = ex[1] + 0.5; this.lastCellForProgress = -1; this.timerStarted = true
+    if (this.features.sixDof) this.py = EYE_HEIGHT
     this.updateProgress(true)
     return true
   }
@@ -3315,6 +3335,7 @@ export class MazeEngine {
     }
     const ex = this.getMaze(this.currentLayer, 0).exit
     this.px = ex[0] + 0.5; this.pz = ex[1] + 0.5; this.lastCellForProgress = -1; this.timerStarted = true; this.elapsedMs = Math.max(this.elapsedMs, 1000)
+    if (this.features.sixDof) this.py = EYE_HEIGHT
     this.updateProgress(true)
   }
 
