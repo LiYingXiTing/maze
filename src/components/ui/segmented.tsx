@@ -7,6 +7,10 @@ export interface SegmentedOption<T extends string | number> {
   hint?: string
 }
 
+/**
+ * 分段选择：一条底线上排开的等宽格子，选中项用 1px 边框 + 暖白字表示，
+ * 不做滑块胶囊。横屏时保持 44 高，方便拇指直接压。
+ */
 export function Segmented<T extends string | number>({
   value,
   onValueChange,
@@ -28,7 +32,7 @@ export function Segmented<T extends string | number>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn('inline-flex w-fit max-w-full items-center rounded-md bg-muted p-0.5 text-muted-foreground', disabled && 'opacity-60', className)}
+      className={cn('inline-flex w-fit max-w-full items-stretch gap-px overflow-hidden rounded-[3px] border border-border', disabled && 'opacity-50', className)}
     >
       {options.map((opt) => {
         const active = opt.value === value
@@ -41,9 +45,11 @@ export function Segmented<T extends string | number>({
             disabled={disabled}
             onClick={() => onValueChange(opt.value)}
             className={cn(
-              'inline-flex items-center justify-center gap-1.5 rounded-[calc(var(--radius)-3px)] font-medium whitespace-nowrap transition-all outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50',
-              size === 'sm' ? 'h-6 px-2 text-xs' : 'h-7 px-2.5 text-[13px]',
-              active ? 'bg-background text-foreground shadow-xs dark:bg-background' : 'hover:text-foreground',
+              'press flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap border-r border-border/70 font-medium last:border-r-0',
+              size === 'sm' ? 'h-9 px-3 text-xs' : 'h-11 px-3.5 text-[13px]',
+              active
+                ? 'bg-primary/10 text-foreground shadow-[inset_0_-2px_0_0_var(--ember)]'
+                : 'text-muted-foreground',
             )}
           >
             {opt.label}

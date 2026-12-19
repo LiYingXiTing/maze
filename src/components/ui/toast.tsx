@@ -24,10 +24,10 @@ export function useToast() {
 
 const icons: Record<ToastTone, React.ReactNode> = {
   default: <Info className="size-4 text-muted-foreground" />,
-  success: <CheckCircle2 className="size-4 text-emerald-400" />,
-  warning: <AlertTriangle className="size-4 text-amber-400" />,
-  danger: <XCircle className="size-4 text-red-400" />,
-  plugin: <Plug className="size-4 text-violet-400" />,
+  success: <CheckCircle2 className="size-4 text-[#6cc9a8]" />,
+  warning: <AlertTriangle className="size-4 text-[#e9a257]" />,
+  danger: <XCircle className="size-4 text-[#e0685f]" />,
+  plugin: <Plug className="size-4 text-[#a89cf0]" />,
 }
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -59,7 +59,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div
               key={t.id}
               role="status"
-              className={cn('nova-toast glass-strong pointer-events-auto flex w-fit max-w-[min(92vw,380px)] items-start gap-2.5 rounded-lg border px-3 py-2.5 text-sm shadow-xl')}
+              className={cn('overlay-toast panel pointer-events-auto flex w-fit max-w-[min(92vw,380px)] items-start gap-2.5 rounded-[4px] px-3 py-2.5 text-sm')}
             >
               <span className="mt-0.5 shrink-0">{icons[t.tone]}</span>
               <div className="min-w-0">

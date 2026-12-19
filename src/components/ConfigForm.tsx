@@ -27,10 +27,12 @@ export interface ConfigFormProps {
   sections?: SectionMeta[]
   defaultOpen?: string[]
   allowCollapse?: boolean
+  /** 分区导航形态：横屏左侧竖导轨，或始终横排 */
+  sectionLayout?: 'rail' | 'chips'
 }
 
 function NumberField({
-  value, min, max, step = 1, unit, onCommit, odd, disabled,
+  value, min, max, step = 1, unit, onCommit, odd, disabled, compact,
 }: {
   value: number
   min: number
@@ -40,6 +42,7 @@ function NumberField({
   onCommit: (v: number) => void
   odd?: boolean
   disabled?: boolean
+  compact?: boolean
 }) {
   const [text, setText] = React.useState(String(value))
   const [focused, setFocused] = React.useState(false)
@@ -62,8 +65,8 @@ function NumberField({
     setText(String(n))
   }
   return (
-    <div className="flex items-center gap-1">
-      <Button variant="outline" size="icon-sm" disabled={disabled || value <= min} onClick={() => bump(-1)} aria-label="减少" className="size-7 shrink-0">
+    <div className={cn('flex items-center', compact ? 'gap-0.5' : 'gap-1')}>
+      <Button variant="outline" size="icon-sm" disabled={disabled || value <= min} onClick={() => bump(-1)} aria-label="减少" className={cn('shrink-0', compact ? 'size-9' : 'size-11 lg:size-7')}>
         <Minus className="size-3.5" />
       </Button>
       <div className="relative">
@@ -75,11 +78,11 @@ function NumberField({
           onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ''))}
           onBlur={(e) => { setFocused(false); commit(e.target.value) }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-          className={cn('h-7 w-[76px] text-center tabular', unit && 'pr-6')}
+          className={cn('text-center tabular', compact ? 'h-9 w-[52px] px-1' : 'h-11 w-[64px] lg:h-7 lg:w-[76px]', unit && (compact ? 'pr-4' : 'pr-6'))}
         />
         {unit && <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px] text-muted-foreground">{unit}</span>}
       </div>
-      <Button variant="outline" size="icon-sm" disabled={disabled || value >= max} onClick={() => bump(1)} aria-label="增加" className="size-7 shrink-0">
+      <Button variant="outline" size="icon-sm" disabled={disabled || value >= max} onClick={() => bump(1)} aria-label="增加" className={cn('shrink-0', compact ? 'size-9' : 'size-11 lg:size-7')}>
         <Plus className="size-3.5" />
       </Button>
     </div>
@@ -103,7 +106,7 @@ function ColorField({ value, onChange, disabled }: { value: string; onChange: (v
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="color-input size-7 shrink-0 cursor-pointer rounded-md"
+        className="color-input size-11 shrink-0 cursor-pointer rounded-[2px] lg:size-7"
         aria-label="选择颜色"
       />
       <Input
@@ -113,7 +116,7 @@ function ColorField({ value, onChange, disabled }: { value: string; onChange: (v
         onChange={(e) => setText(e.target.value.toUpperCase())}
         onBlur={(e) => { setFocused(false); commit(e.target.value) }}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-        className="h-7 w-[86px] font-mono text-[11px] tracking-wide"
+        className="h-11 w-[86px] font-mono text-[11px] tracking-wide lg:h-7"
         maxLength={7}
       />
     </div>
@@ -149,12 +152,12 @@ function GhostsEditor({
           <Plus /> 添加一只鬼
         </Button>
       </div>
-      <div className="space-y-2">
+      <div className="border-t border-border/50">
         {list.slice(0, max).map((g, i) => (
-          <div key={i} className="rounded-lg border bg-background/40 p-2.5">
+          <div key={i} className="border-b border-border/50 py-2.5 last:border-b-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[13px] font-medium">
-                <span className="inline-flex size-5 items-center justify-center rounded-md bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
+                <span className="inline-flex size-5 items-center justify-center rounded-[2px] bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
                 鬼 #{i + 1}
                 <Badge variant={g.strength >= 4 ? 'destructive' : 'secondary'} className="font-normal">
                   {GHOST_STRENGTH_LABELS[g.strength - 1]}
@@ -231,20 +234,23 @@ function LayersEditor({
           </Button>
         )}
       </div>
-      <div className="space-y-2">
+      <div className="border-t border-border/50">
         {layers.map((l, i) => (
-          <div key={i} className="rounded-lg border bg-background/40 p-2.5">
+          <div key={i} className="border-b border-border/50 py-2.5 last:border-b-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-              <div className="flex w-[74px] shrink-0 items-center gap-1.5 text-[13px] font-medium">
-                <span className="inline-flex size-5 items-center justify-center rounded-md bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
+              <div className="flex w-[66px] shrink-0 items-center gap-1.5 text-[12.5px] font-medium">
+                <span className="mono text-[10px] text-muted-foreground/60">{i + 1}</span>
                 {i === 0 ? '入口层' : i === layers.length - 1 ? '终点层' : `第 ${i + 1} 层`}
               </div>
-              <div className="flex items-center gap-1.5">
-                <NumberField value={l.width} min={21} max={999} step={2} odd unit="宽" disabled={disabled} onCommit={(v) => patch(i, { width: v })} />
-                <span className="text-muted-foreground">×</span>
-                <NumberField value={l.height} min={21} max={999} step={2} odd unit="高" disabled={disabled} onCommit={(v) => patch(i, { height: v })} />
+              <div className="flex items-center gap-1">
+                <span className="cap mr-0.5">宽</span>
+                <NumberField compact value={l.width} min={21} max={999} step={2} odd disabled={disabled} onCommit={(v) => patch(i, { width: v })} />
               </div>
-              <div className="ml-auto flex items-center gap-1">
+              <div className="flex items-center gap-1">
+                <span className="cap mr-0.5">高</span>
+                <NumberField compact value={l.height} min={21} max={999} step={2} odd disabled={disabled} onCommit={(v) => patch(i, { height: v })} />
+              </div>
+              <div className="flex items-center gap-1">
                 <Button
                   variant={openPalette === i || l.wallColor || l.floorColor || l.skyColor ? 'secondary' : 'ghost'}
                   size="icon-sm" disabled={disabled}
@@ -269,7 +275,7 @@ function LayersEditor({
                   const val = l[key] ?? (key === 'wallColor' ? effective.wallColor : key === 'floorColor' ? effective.floorColor : effective.skyColor)
                   const own = !!l[key]
                   return (
-                    <div key={key} className="flex items-center justify-between gap-2 rounded-md border bg-card/60 px-2 py-1.5">
+                    <div key={key} className="flex items-center justify-between gap-2 rounded-[2px] border bg-card/60 px-2 py-1.5">
                       <span className="text-xs text-muted-foreground">{label}{own ? '' : ' · 继承'}</span>
                       <div className="flex items-center gap-1">
                         <input
@@ -280,7 +286,7 @@ function LayersEditor({
                         {own && (
                           <button
                             type="button" disabled={disabled} onClick={() => toggleColor(i, key)}
-                            className="rounded p-0.5 text-muted-foreground hover:text-foreground" title="恢复继承基础配色"
+                            className="grid size-8 place-items-center rounded text-muted-foreground" title="恢复继承基础配色"
                           >
                             <RotateCcw className="size-3" />
                           </button>
@@ -356,12 +362,12 @@ function CustomEditor({
   return (
     <div className="w-full space-y-3 py-1">
       {inheritMode && (
-        <div className="flex items-center justify-between rounded-lg border border-dashed bg-background/30 px-2.5 py-2 text-xs">
+        <div className="flex items-center justify-between rounded-[3px] border border-dashed bg-background/30 px-2.5 py-2 text-xs">
           <span className="text-muted-foreground">
             {overridden ? '本世界的元素组合已单独设定。' : '当前沿用全局的元素组合。'}切换任意开关即覆盖全局。
           </span>
           {overridden && (
-            <Button variant="ghost" size="xs" onClick={onReset}><RotateCcw /> 恢复继承</Button>
+            <Button variant="ghost" size="xs" onClick={onReset} className="h-11 lg:h-8"><RotateCcw /> 恢复继承</Button>
           )}
         </div>
       )}
@@ -375,13 +381,13 @@ function CustomEditor({
               disabled={disabled}
               onClick={() => set({ [t.key]: !active } as Partial<CustomFeatures>)}
               className={cn(
-                'flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-                active ? 'border-foreground/25 bg-accent/70' : 'bg-background/30 hover:bg-accent/35',
+                'flex items-start gap-2.5 border p-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+                active ? 'border-[var(--ember)]/45 bg-[var(--ember)]/[0.07]' : 'border-border/70 bg-background/25 active:bg-accent/40',
                 disabled && 'pointer-events-none opacity-50',
               )}
               aria-pressed={active}
             >
-              <span className={cn('mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border', active ? 'border-foreground/20 bg-background text-foreground' : 'bg-muted/60 text-muted-foreground')}>
+              <span className={cn('mt-0.5 inline-flex size-7 shrink-0 items-center justify-center border', active ? 'border-[var(--ember)]/35 text-[var(--ember)]' : 'border-border/70 text-muted-foreground')}>
                 {t.icon}
               </span>
               <span className="min-w-0 flex-1">
@@ -397,8 +403,8 @@ function CustomEditor({
           )
         })}
       </div>
-      <div className="rounded-lg border bg-background/30 p-2.5">
-        <div className="mb-2 flex items-center gap-2 text-[13px] font-medium">
+      <div className="border-t border-border/60 pt-3">
+        <div className="mb-2 flex items-center gap-2 text-[12.5px] font-medium">
           <Layers3 className="size-4 text-muted-foreground" />
           垂直结构 <span className="text-[11px] font-normal text-muted-foreground">层数与六自由度互斥，也可都不启用</span>
         </div>
@@ -452,13 +458,13 @@ function FieldRow({
       <button
         type="button"
         onClick={() => onChange(key, undefined)}
-        className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        className="tap press inline-flex items-center gap-1 text-[10.5px] text-[var(--ember)]/80 active:text-[var(--ember)]"
         title="清除本世界的覆盖，重新沿用全局配置"
       >
-        <RotateCcw className="size-3" /> 恢复继承
+        <RotateCcw className="size-2.5" /> 覆盖中
       </button>
     ) : (
-      <span className="text-[10px] tracking-wide text-muted-foreground/60">沿用全局</span>
+      <span className="text-[10px] tracking-[0.14em] text-muted-foreground/45 uppercase">继承</span>
     )
   )
 
@@ -520,18 +526,18 @@ function FieldRow({
     )
   }
 
-  // 普通行
-  const wide = field.type === 'slider' || field.type === 'number'
+  // 普通行：标签在左、控件在右，滑块单独占一行
+  const isSlider = field.type === 'slider'
   return (
-    <div className={cn('border-b py-2.5 last:border-b-0', wide ? 'space-y-2' : 'flex items-center justify-between gap-3')}>
-      <div className="min-w-0">
+    <div className={cn('border-b border-border/60 py-2.5 last:border-b-0', isSlider ? 'space-y-2' : 'flex min-h-11 items-center justify-between gap-3')}>
+      <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-[13px] font-medium">{field.label}</span>
+          <span className="text-[13px] text-foreground/90">{field.label}</span>
           {inheritBadge}
         </div>
-        {field.help && <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground/80">{field.help}</p>}
+        {field.help && <p className="mt-1 max-w-[430px] text-[11px] leading-relaxed text-muted-foreground/70">{field.help}</p>}
       </div>
-      <div className={cn('flex shrink-0 items-center', wide ? 'w-full justify-between gap-3' : '')}>
+      <div className={cn('flex shrink-0 items-center', isSlider ? 'w-full justify-between gap-3' : '')}>
         {field.type === 'slider' && (
           <>
             <Slider
@@ -542,9 +548,9 @@ function FieldRow({
                 const st = field.step ?? 1
                 set(Math.round(v / st) * st)
               }}
-              className="flex-1"
+              className="max-w-[430px] flex-1"
             />
-            <span className="w-[72px] shrink-0 text-right text-xs text-muted-foreground tabular">
+            <span className="mono w-[74px] shrink-0 text-right text-[12px] text-foreground/75">
               {field.key === 'fogStrength'
                 ? (Number(effectiveVal) === 0 ? '关闭' : `${effectiveVal} 级`)
                 : field.key === 'pacGhostStrength'
@@ -607,91 +613,81 @@ function FieldRow({
 }
 
 export function ConfigForm({
-  mode, value, effective, onChange, inheritMode, sections, defaultOpen, allowCollapse = true,
+  mode, value, effective, onChange, inheritMode, sections, defaultOpen, allowCollapse = true, sectionLayout = 'rail',
 }: ConfigFormProps) {
   const list = React.useMemo(() => {
     if (sections) return sections
     const ids = visibleSectionIds(mode, effective)
     return ids.map((id) => SECTION_MAP[id]).filter(Boolean)
   }, [sections, mode, effective])
-  const [open, setOpen] = React.useState<Set<string>>(() => {
-    if (defaultOpen) return new Set(defaultOpen)
-    const first = list[0]?.id
-    return new Set(first ? [first] : [])
-  })
-  // 当可见分区集合变化时移除不存在项的展开状态
+
+  const [active, setActive] = React.useState<string>(() => defaultOpen?.[0] ?? list[0]?.id ?? '')
   React.useEffect(() => {
-    setOpen((prev) => {
-      const valid = new Set(list.map((s) => s.id))
-      let changed = false
-      const next = new Set<string>()
-      for (const id of prev) if (valid.has(id)) next.add(id); else changed = true
-      return changed ? next : prev
-    })
+    setActive((prev) => (list.some((s) => s.id === prev) ? prev : (list[0]?.id ?? '')))
   }, [list])
 
   if (list.length === 0) return null
-
-  const allOpen = open.size === list.length
-  const toggleAll = () => {
-    if (!allowCollapse) return
-    setOpen(allOpen ? new Set() : new Set(list.map((s) => s.id)))
-  }
+  const current = list.find((s) => s.id === active) ?? list[0]
+  const overrideCount = inheritMode ? current.fields.filter((f) => value[f.key] !== undefined).length : 0
 
   return (
-    <div className="space-y-2.5">
-      {list.length > 1 && allowCollapse && (
-        <div className="flex justify-end">
-          <Button variant="ghost" size="xs" onClick={toggleAll} className="text-muted-foreground">
-            <ChevronDown className={cn('size-3.5 transition-transform', allOpen && 'rotate-180')} />
-            {allOpen ? '全部收起' : '全部展开'}
-          </Button>
+    <div className={cn(sectionLayout === 'rail' && 'wide:grid wide:grid-cols-[150px_minmax(0,1fr)] wide:items-start wide:gap-4')}>
+      {/* 分区：横屏左侧竖排导轨，竖屏顶部可横滑的一行 */}
+      <div className={cn(
+        'scrollbar-none -mx-3 flex overflow-x-auto border-y border-border px-3',
+        sectionLayout === 'rail' && 'wide:mx-0 wide:flex-col wide:overflow-visible wide:border-x wide:border-y-0 wide:px-0',
+      )}>
+        {list.map((s) => {
+          const n = inheritMode ? s.fields.filter((f) => value[f.key] !== undefined).length : 0
+          const on = s.id === current.id
+          return (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setActive(s.id)}
+              aria-current={on}
+              className={cn(
+                'press relative flex min-h-11 shrink-0 items-center gap-2 px-3 text-left',
+                sectionLayout === 'rail' && 'wide:w-full',
+                on ? 'bg-[#12141a]' : 'active:bg-accent',
+              )}
+            >
+              <span className={cn('text-[12.5px] whitespace-nowrap', on ? 'font-medium text-foreground' : 'text-foreground/70')}>{s.title}</span>
+              {n > 0 && <span className="size-1.5 shrink-0 rounded-full bg-[var(--ember)]" aria-label={`已覆盖 ${n} 项`} />}
+              {on && (
+                <span className={cn(
+                  'absolute inset-x-0 bottom-0 h-[2px] bg-[var(--ember)]',
+                  sectionLayout === 'rail' && 'wide:inset-y-0 wide:right-auto wide:left-0 wide:h-auto wide:w-[2px]',
+                )} />
+              )}
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="min-w-0 pt-3 wide:pt-0">
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <h3 className="text-[13.5px] font-medium">{current.title}</h3>
+          {inheritMode && (
+            <span className="shrink-0 text-[10.5px] text-muted-foreground">
+              {overrideCount > 0 ? `覆盖 ${overrideCount} / ${current.fields.length}` : '全部沿用全局'}
+            </span>
+          )}
         </div>
-      )}
-      {list.map((section) => {
-        const overriddenCount = inheritMode
-          ? section.fields.filter((f) => value[f.key] !== undefined).length
-          : 0
-        return (
-          <AccordionItem
-            key={section.id}
-            id={`config-section-${section.id}`}
-            open={open.has(section.id)}
-            onToggle={() => {
-              setOpen((prev) => {
-                const next = new Set(prev)
-                if (next.has(section.id)) next.delete(section.id)
-                else next.add(section.id)
-                return next
-              })
-            }}
-            title={section.title}
-            description={section.description}
-            meta={
-              inheritMode ? (
-                overriddenCount > 0 ? (
-                  <Badge variant="outline" className="font-normal">已覆盖 {overriddenCount} 项</Badge>
-                ) : (
-                  <Badge variant="ghost" className="font-normal">全部沿用全局</Badge>
-                )
-              ) : undefined
-            }
-          >
-            <div>
-              {section.fields.map((field) => (
-                <FieldRow
-                  key={field.key}
-                  field={field}
-                  effective={effective}
-                  value={value}
-                  onChange={onChange}
-                  inheritMode={inheritMode}
-                />
-              ))}
-            </div>
-          </AccordionItem>
-        )
-      })}
+        <p className="mb-2.5 max-w-[560px] text-[11.5px] leading-relaxed text-muted-foreground/85">{current.description}</p>
+        <div className="border-t border-border/60">
+          {current.fields.map((field) => (
+            <FieldRow
+              key={field.key}
+              field={field}
+              effective={effective}
+              value={value}
+              onChange={onChange}
+              inheritMode={inheritMode}
+            />
+          ))}
+        </div>
+      </div>
     </div>
   )
 }
@@ -706,7 +702,7 @@ export function FogPreview({ cfg }: { cfg: MazeConfig }) {
   return (
     <div className="grid gap-2 sm:grid-cols-3">
       {items.map((it) => (
-        <div key={it.label} className="rounded-lg border bg-background/40 p-2.5">
+        <div key={it.label} className="rounded-[3px] border bg-background/40 p-2.5">
           <div className="text-[11px] text-muted-foreground">{it.label}</div>
           <div className="mt-0.5 text-sm font-semibold tabular">{it.value}</div>
           <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground/75">{it.hint}</div>

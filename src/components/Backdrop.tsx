@@ -2,34 +2,37 @@ import * as React from 'react'
 import { mixHex } from '@/lib/utils'
 
 /**
- * 主界面背景：一座铺满整个平面的环面迷宫（可无缝平铺，视觉上无限），
- * 俯视视角缓慢旋转并轻微漂移。速度、方向、缩放均可配置。
+ * 主界面背景：站在迷宫的一面墙上，向外瞭望。
+ *
+ * 视角不是俯视——相机大约位于墙顶上方一身高处，视线略微下压，
+ * 于是近处的墙顶、墙面上被灯火擦亮的一道边、以及向远处层层退去的回廊
+ * 一起压到地平线上。整座迷宫在环面上无缝平铺，所以它看起来没有边界；
+ * 转的是视线，不是布景。
  */
 
-const COLS = 31
-const ROWS = 23
+const COLS = 41
+const ROWS = 31
 const P = COLS * 2
 const Q = ROWS * 2
 
-interface TorusMaze {
-  grid: Uint8Array
-  periodX: number
-  periodY: number
-}
+const WALL_H = 1.15
+const EYE_H = WALL_H + 1.5    // 站在墙顶，再往上一个人的高度
+const CELL = 1
 
-function buildTorusMaze(): TorusMaze {
+let gridCache: Uint8Array | null = null
+
+function mazeGrid() {
+  if (gridCache) return gridCache
   const grid = new Uint8Array(P * Q).fill(1)
   const visited = new Uint8Array(COLS * ROWS)
-  // 确定性伪随机，保证每次进入主界面看到同一座熟悉的迷宫
   let seed = 20260719
   const rnd = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0
     return seed / 4294967296
   }
-  const stack: number[] = [0]
+  grid[1 * P + 1] = 0
   visited[0] = 1
-  const gx0 = 1, gy0 = 1
-  grid[gy0 * P + gx0] = 0
+  const stack = [0]
   const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
   while (stack.length) {
     const cur = stack[stack.length - 1]
@@ -41,118 +44,26 @@ function buildTorusMaze(): TorusMaze {
       const ny = (cy + dy + ROWS) % ROWS
       if (!visited[ny * COLS + nx]) opts.push([dx, dy])
     }
-    if (opts.length === 0) { stack.pop(); continue }
+    if (!opts.length) { stack.pop(); continue }
     const [dx, dy] = opts[Math.floor(rnd() * opts.length)]
     const nx = (cx + dx + COLS) % COLS
     const ny = (cy + dy + ROWS) % ROWS
     visited[ny * COLS + nx] = 1
     const gx = cx * 2 + 1
     const gy = cy * 2 + 1
-    // 打通当前格与邻居之间的墙（包含环绕边）
-    const wx = (gx + dx + P) % P
-    const wy = (gy + dy + Q) % Q
-    grid[wy * P + wx] = 0
+    grid[((gy + dy + Q) % Q) * P + ((gx + dx + P) % P)] = 0
     grid[(ny * 2 + 1) * P + (nx * 2 + 1)] = 0
     stack.push(ny * COLS + nx)
   }
-  return { grid, periodX: P, periodY: Q }
-}
-
-let torusCache: TorusMaze | null = null
-function getTorus() {
-  if (!torusCache) torusCache = buildTorusMaze()
-  return torusCache
-}
-
-function buildTile(wallColor: string, floorColor: string, skyColor: string, dpr: number): HTMLCanvasElement {
-  const torus = getTorus()
-  const cell = Math.round(38 * dpr)
-  const c = document.createElement('canvas')
-  c.width = torus.periodX * cell
-  c.height = torus.periodY * cell
-  const ctx = c.getContext('2d')!
-  const baseFloor = mixHex(skyColor, floorColor, 0.58)
-  const floorA = mixHex(baseFloor, '#ffffff', 0.025)
-  const floorB = mixHex(baseFloor, '#000000', 0.12)
-  ctx.fillStyle = baseFloor
-  ctx.fillRect(0, 0, c.width, c.height)
-  // 地板：细小的板块明暗与网格线
-  for (let z = 0; z < torus.periodY; z++) {
-    for (let x = 0; x < torus.periodX; x++) {
-      const h = ((x * 73856093) ^ (z * 19349663)) >>> 0
-      ctx.fillStyle = h % 3 === 0 ? floorA : h % 3 === 1 ? floorB : baseFloor
-      ctx.fillRect(x * cell + 1, z * cell + 1, cell - 2, cell - 2)
-    }
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.035)'
-  ctx.lineWidth = Math.max(1, dpr * 0.6)
-  ctx.beginPath()
-  for (let x = 0; x <= torus.periodX; x++) { ctx.moveTo(x * cell, 0); ctx.lineTo(x * cell, c.height) }
-  for (let z = 0; z <= torus.periodY; z++) { ctx.moveTo(0, z * cell); ctx.lineTo(c.width, z * cell) }
-  ctx.stroke()
-
-  const topColor = mixHex(wallColor, floorColor, 0.14)
-  const hiColor = mixHex(wallColor, '#ffffff', 0.22)
-  const loColor = mixHex(wallColor, '#05060a', 0.58)
-  const midColor = mixHex(topColor, '#000000', 0.18)
-  const pad = 1.5 * dpr
-  const rad = 3 * dpr
-  const rr = (x: number, y: number, w: number, h: number, r: number) => {
-    ctx.beginPath()
-    ctx.moveTo(x + r, y)
-    ctx.arcTo(x + w, y, x + w, y + h, r)
-    ctx.arcTo(x + w, y + h, x, y + h, r)
-    ctx.arcTo(x, y + h, x, y, r)
-    ctx.arcTo(x, y, x + w, y, r)
-    ctx.closePath()
-  }
-  for (let z = 0; z < torus.periodY; z++) {
-    for (let x = 0; x < torus.periodX; x++) {
-      if (torus.grid[z * torus.periodX + x] !== 1) continue
-      const px = x * cell
-      const py = z * cell
-      // 底部投影（限制在本格内，保证平铺无缝）
-      ctx.fillStyle = 'rgba(0,0,0,0.36)'
-      rr(px + pad + 3 * dpr, py + pad + 3.5 * dpr, cell - pad * 2 - 2 * dpr, cell - pad * 2 - 2 * dpr, rad)
-      ctx.fill()
-      // 主体
-      ctx.fillStyle = midColor
-      rr(px + pad, py + pad, cell - pad * 2, cell - pad * 2, rad)
-      ctx.fill()
-      // 顶面受光（向上一格厚度收缩）
-      ctx.fillStyle = topColor
-      rr(px + pad + 0.8 * dpr, py + pad + 0.6 * dpr, cell - pad * 2 - 3.6 * dpr, cell - pad * 2 - 3.8 * dpr, rad * 0.85)
-      ctx.fill()
-      // 高光边
-      ctx.strokeStyle = hiColor
-      ctx.globalAlpha = 0.5
-      ctx.lineWidth = Math.max(1, dpr * 0.8)
-      ctx.beginPath()
-      ctx.moveTo(px + pad + rad, py + pad + 1.2 * dpr)
-      ctx.lineTo(px + cell - pad - rad, py + pad + 1.2 * dpr)
-      ctx.stroke()
-      ctx.globalAlpha = 1
-      // 右下暗边
-      ctx.fillStyle = loColor
-      ctx.globalAlpha = 0.55
-      rr(px + pad + 0.8 * dpr, py + cell - pad - 4 * dpr, cell - pad * 2 - 3.6 * dpr, 3 * dpr, 1.5 * dpr)
-      ctx.fill()
-      ctx.globalAlpha = 1
-      // 石面细节
-      const h = ((x * 73856093) ^ (z * 19349663)) >>> 0
-      ctx.fillStyle = 'rgba(0,0,0,0.10)'
-      ctx.fillRect(px + cell * (0.25 + ((h >> 4) & 3) * 0.1), py + cell * 0.32, cell * 0.16, 1.2 * dpr)
-      ctx.fillStyle = 'rgba(255,255,255,0.09)'
-      ctx.fillRect(px + cell * 0.55, py + cell * (0.5 + ((h >> 8) & 3) * 0.06), cell * 0.14, 1.1 * dpr)
-    }
-  }
-  return c
+  gridCache = grid
+  return grid
 }
 
 export interface BackdropProps {
   wallColor: string
   floorColor: string
   skyColor: string
+  /** 0–100 */
   speed: number
   direction: 1 | -1
   paused: boolean
@@ -161,110 +72,228 @@ export interface BackdropProps {
 
 export function MazeBackdrop({ wallColor, floorColor, skyColor, speed, direction, paused, zoom }: BackdropProps) {
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
-  const stateRef = React.useRef({ speed, direction, paused, zoom })
-  stateRef.current = { speed, direction, paused, zoom }
-  const tileRef = React.useRef<HTMLCanvasElement | null>(null)
-  const paletteRef = React.useRef('')
+  const cfgRef = React.useRef({ wallColor, floorColor, skyColor, speed, direction, paused, zoom })
+  cfgRef.current = { wallColor, floorColor, skyColor, speed, direction, paused, zoom }
 
   React.useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const ctx = canvas.getContext('2d')
+    const ctx = canvas.getContext('2d', { alpha: false })
     if (!ctx) return
+
     let raf = 0
     let last = performance.now()
-    let time = 0
+    let yaw = 0.6
+    let t = 0
     let dpr = Math.min(window.devicePixelRatio || 1, 2)
-    let pattern: CanvasPattern | null = null
-    let tileDpr = dpr
+    let W = 1, H = 1
+    let radius = 40
+    let frameCost = 8
 
-    const ensureTile = () => {
-      const key = `${wallColor}|${floorColor}|${skyColor}|${tileDpr}`
-      if (paletteRef.current !== key || !tileRef.current) {
-        paletteRef.current = key
-        tileRef.current = buildTile(wallColor, floorColor, skyColor, tileDpr)
-        pattern = null
-      }
-      if (!pattern) pattern = ctx.createPattern(tileRef.current, 'repeat')
-    }
     const resize = () => {
-      const newDpr = Math.min(window.devicePixelRatio || 1, 2)
-      if (newDpr !== dpr) { dpr = newDpr; tileDpr = newDpr; paletteRef.current = '' }
-      canvas.width = Math.round(canvas.clientWidth * dpr)
-      canvas.height = Math.round(canvas.clientHeight * dpr)
-      pattern = null
+      dpr = Math.min(window.devicePixelRatio || 1, 2)
+      W = Math.max(1, Math.round(canvas.clientWidth * dpr))
+      H = Math.max(1, Math.round(canvas.clientHeight * dpr))
+      canvas.width = W
+      canvas.height = H
     }
     resize()
     const ro = new ResizeObserver(resize)
     ro.observe(canvas)
 
+    const grid = mazeGrid()
+
     const draw = (dt: number) => {
-      const st = stateRef.current
-      const tile = tileRef.current
-      if (!tile) return
-      const w = canvas.width, h = canvas.height
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
-      ctx.fillStyle = mixHex(skyColor, floorColor, 0.4)
-      ctx.fillRect(0, 0, w, h)
+      const st = cfgRef.current
       if (!st.paused) {
-        time += dt
+        t += dt
+        yaw += st.direction * (0.008 + (st.speed / 100) * 0.075) * dt
       }
-      const cellPx = Math.round(38 * tileDpr)
-      const angle = direction * ((0.012 + (st.speed / 100) * 0.13) * time)
-      const zoomNow = st.zoom * (1 + Math.sin(time * 0.07) * 0.025)
-      const driftX = Math.sin(time * 0.085) * 1.6 + Math.sin(time * 0.031 + 1.3) * 0.8
-      const driftY = Math.cos(time * 0.071) * 1.25 + Math.cos(time * 0.027) * 0.6
-      const diag = Math.hypot(w, h) * 0.62 / zoomNow
-      ctx.save()
-      // 以设备像素为单位，使图案 1:1 清晰；中心略向右上偏移，给左侧主标题留出呼吸
-      const cx = w * (w > 900 ? 0.57 : 0.5)
-      const cy = h * (h > 700 ? 0.45 : 0.42)
-      ctx.translate(cx, cy)
-      ctx.rotate(angle)
-      ctx.scale(zoomNow, zoomNow)
-      ctx.translate(-driftX * cellPx, -driftY * cellPx)
-      if (!pattern) pattern = ctx.createPattern(tile, 'repeat')
-      if (pattern) {
-        ctx.fillStyle = pattern
-        ctx.fillRect(-diag * 1.6, -diag * 1.6, diag * 3.2, diag * 3.2)
+
+      const wall = mixHex(st.skyColor, st.wallColor, 0.92)
+      const skyTop = mixHex(st.skyColor, '#05060a', 0.35)
+      const skyHorizon = mixHex(st.skyColor, st.wallColor, 0.13)
+      const fogCol = mixHex(st.skyColor, st.wallColor, 0.5)
+      const floorHorizon = mixHex(fogCol, st.floorColor, 0.42)
+      const floorNear = mixHex(st.floorColor, '#04050a', 0.45)
+
+      const topLit = mixHex(wall, '#fff8ec', 0.24)
+      const faceLit = mixHex(wall, st.skyColor, 0.40)
+      const faceSide = mixHex(wall, st.skyColor, 0.52)
+      const edgeLit = mixHex(wall, '#ffffff', 0.42)
+
+      // ---- 相机 ----
+      const fovX = Math.PI * (82 / 180) / Math.max(0.6, st.zoom)   // zoom>1 → 视野更窄
+      const f = (W / 2) / Math.tan(fovX / 2)
+      const pitch = 0.245 + Math.sin(t * 0.09) * 0.005
+      const sp = Math.sin(pitch), cp = Math.cos(pitch)
+      const fx = Math.sin(yaw), fz = Math.cos(yaw)
+      const rx = Math.cos(yaw), rz = -Math.sin(yaw)
+      const cx0 = W / 2, cy0 = H / 2
+      const horizonY = cy0 - f * Math.tan(pitch)   // 俯角把地平线抬到画面上方
+
+      // ---- 天空 ----
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, Math.max(1, horizonY))
+      skyGrad.addColorStop(0, skyTop)
+      skyGrad.addColorStop(1, skyHorizon)
+      ctx.fillStyle = skyGrad
+      ctx.fillRect(0, 0, W, Math.max(1, horizonY + 1))
+
+      // ---- 地面 ----
+      const groundGrad = ctx.createLinearGradient(0, horizonY, 0, H)
+      groundGrad.addColorStop(0, floorHorizon)
+      groundGrad.addColorStop(0.35, mixHex(floorHorizon, floorNear, 0.65))
+      groundGrad.addColorStop(1, floorNear)
+      ctx.fillStyle = groundGrad
+      ctx.fillRect(0, Math.max(0, horizonY - 1), W, H - horizonY + 2)
+
+      // ---- 收集可见墙块 ----
+      type Cube = { dx: number, dz: number, z: number, h: number }
+      const cubes: Cube[] = []
+      const camCellX = Math.floor(P / 2)
+      const camCellZ = Math.floor(Q / 2)
+      const tanHalf = Math.tan(fovX / 2)
+      for (let dz = -radius; dz <= radius; dz++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const d2 = dx * dx + dz * dz
+          if (d2 > radius * radius) continue
+          const gx = ((camCellX + dx) % P + P) % P
+          const gz = ((camCellZ + dz) % Q + Q) % Q
+          if (grid[gz * P + gx] !== 1) continue
+          const wx = dx * CELL + 0.5 * CELL - 0.5 * CELL  // 单元中心落在整数格
+          const wz = dz * CELL + 0.5 * CELL - 0.5 * CELL
+          const cz_ = wx * fx + wz * fz
+          if (cz_ < 0.55) continue
+          const cxr = wx * rx + wz * rz
+          if (Math.abs(cxr) > cz_ * tanHalf + 1.6) continue
+          // 远处的墙顶在屏幕上的高度不足一像素，不必画
+          if (d2 > 900) continue
+          cubes.push({ dx, dz, z: cz_, h: ((gx * 73856093) ^ (gz * 19349663)) % 23 === 0 ? WALL_H * 1.55 : WALL_H })
+        }
       }
-      ctx.restore()
+      cubes.sort((a, b) => b.z - a.z)
+
+      const proj = (x: number, y: number, z: number) => {
+        const xx = x * rx + z * rz
+        const zz = x * fx + z * fz
+        if (zz <= 0.12) return null
+        const dy = y - EYE_H
+        // 相机俯角 p：Yc = dy·cos p + z·sin p，Zc = z·cos p - dy·sin p
+        const yy = dy * cp + zz * sp
+        const z2 = zz * cp - dy * sp
+        if (z2 <= 0.12) return null
+        return [cx0 + (xx * f) / z2, cy0 - (yy * f) / z2] as const
+      }
+
+      const fogFor = (dist: number) => {
+        // 在可视半径的 82% 之前就融进雾里，避免出现一刀切的地平线
+        const k = Math.max(0, Math.min(1, dist / (radius * 0.82)))
+        return Math.pow(k, 1.25)
+      }
+
+      const poly = (pts: (readonly [number, number] | null)[], fill: string, stroke?: string) => {
+        if (pts.some((p) => !p)) return
+        ctx.beginPath()
+        const p0 = pts[0]!
+        ctx.moveTo(p0[0], p0[1])
+        for (let i = 1; i < pts.length; i++) {
+          const p = pts[i]!
+          ctx.lineTo(p[0], p[1])
+        }
+        ctx.closePath()
+        ctx.fillStyle = fill
+        ctx.fill()
+        if (stroke) {
+          ctx.strokeStyle = stroke
+          ctx.lineWidth = Math.max(1, dpr * 0.9)
+          ctx.stroke()
+        }
+      }
+
+      for (const c of cubes) {
+        const { dx, dz, h } = c
+        const x0 = dx - 0.5, x1 = dx + 0.5
+        const z0 = dz - 0.5, z1 = dz + 0.5
+        const dist = Math.hypot(dx, dz)
+        const fog = fogFor(dist)
+        const mix = (col: string) => (fog > 0.005 ? mixHex(col, fogCol, fog) : col)
+
+        // 顶面
+        const tA = proj(x0, h, z0), tB = proj(x1, h, z0), tC = proj(x1, h, z1), tD = proj(x0, h, z1)
+        if (tA && tB && tC && tD) poly([tA, tB, tC, tD], mix(topLit))
+
+        // 面向相机的一侧（-z / +z / -x / +x）
+        if (z0 > -0.499) {
+          const a = proj(x0, 0, z0), b = proj(x0, h, z0), cc = proj(x1, h, z0), d = proj(x1, 0, z0)
+          if (a && b && cc && d) {
+            poly([a, b, cc, d], mix(faceLit))
+            // 墙顶被灯火擦亮的一道光
+            if (dist < radius * 0.75) {
+              ctx.beginPath()
+              ctx.moveTo(b[0], b[1]); ctx.lineTo(cc[0], cc[1])
+              ctx.strokeStyle = mix(edgeLit)
+              ctx.globalAlpha = 0.55
+              ctx.lineWidth = Math.max(1, dpr * 1.1)
+              ctx.stroke()
+              ctx.globalAlpha = 1
+            }
+          }
+        } else if (z1 < 0.499) {
+          const a = proj(x0, 0, z1), b = proj(x0, h, z1), cc = proj(x1, h, z1), d = proj(x1, 0, z1)
+          if (a && b && cc && d) poly([a, b, cc, d], mix(faceSide))
+        }
+        if (x0 > -0.499) {
+          const a = proj(x0, 0, z0), b = proj(x0, h, z0), cc = proj(x0, h, z1), d = proj(x0, 0, z1)
+          if (a && b && cc && d) poly([a, b, cc, d], mix(faceSide))
+        } else if (x1 < 0.499) {
+          const a = proj(x1, 0, z0), b = proj(x1, h, z0), cc = proj(x1, h, z1), d = proj(x1, 0, z1)
+          if (a && b && cc && d) poly([a, b, cc, d], mix(faceSide))
+        }
+      }
+
+      // 地平线：一段薄雾把最远一排墙缝进天空，再压一条极淡的暖光
+      const hazeTop = horizonY - H * 0.07
+      const hazeH = H * 0.16
+      const haze = ctx.createLinearGradient(0, hazeTop, 0, hazeTop + hazeH)
+      haze.addColorStop(0, 'rgba(8,9,12,0)')
+      haze.addColorStop(0.42, `${fogCol}d9`)
+      haze.addColorStop(0.62, `${fogCol}80`)
+      haze.addColorStop(1, 'rgba(8,9,12,0)')
+      ctx.fillStyle = haze
+      ctx.fillRect(0, hazeTop, W, hazeH)
+
+      const glow = ctx.createLinearGradient(0, horizonY - H * 0.14, 0, horizonY + H * 0.02)
+      glow.addColorStop(0, 'rgba(233,162,87,0)')
+      glow.addColorStop(0.85, 'rgba(233,162,87,0.16)')
+      glow.addColorStop(1, 'rgba(233,162,87,0)')
+      ctx.fillStyle = glow
+      ctx.fillRect(0, horizonY - H * 0.14, W, H * 0.16)
     }
 
-    ensureTile()
-    draw(0)
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame)
-      const dt = Math.min(0.05, (now - last) / 1000)
+      const dt = Math.min(0.06, (now - last) / 1000)
       last = now
-      const st = stateRef.current
-      ensureTile()
-      // 暂停且未改变设置时跳过重复绘制
-      if (!st.paused || true) draw(dt)
+      const t0 = performance.now()
+      draw(dt)
+      frameCost = frameCost * 0.9 + (performance.now() - t0) * 0.1
+      // 帧成本过高时收窄可视半径，保证转动是顺的
+      if (frameCost > 15 && radius > 26) radius -= 2
+      else if (frameCost < 8 && radius < 40) radius += 1
     }
     raf = requestAnimationFrame(frame)
     return () => {
       cancelAnimationFrame(raf)
       ro.disconnect()
     }
-  }, [wallColor, floorColor, skyColor])
+  }, [])
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-      {/* 压暗与暖光，让背景有空气感 */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_75%_65%_at_67%_42%,transparent_0%,rgba(6,7,10,0.18)_55%,rgba(6,7,10,0.82)_100%)]" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_40%_38%_at_67%_42%,rgba(242,166,90,0.10)_0%,transparent_70%)]" />
-      <div className="absolute inset-0 bg-gradient-to-r from-[#08090c]/92 via-[#08090c]/55 to-transparent" />
-      <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#08090c]/80 to-transparent" />
-      <div className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-[#08090c]/85 to-transparent" />
-      {/* 细微噪点，去除渐变色带 */}
-      <div
-        className="absolute inset-0 opacity-[0.05] mix-blend-overlay"
-        style={{
-          backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`,
-        }}
-      />
+      {/* 顶部一点夜空压强，底部让文字落脚 */}
+      <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#06070a]/70 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#06070a]/80 via-[#06070a]/30 to-transparent" />
     </div>
   )
 }

@@ -78,33 +78,21 @@ export function WorldsScreen() {
   return (
     <PageShell
       title="世界管理"
-      subtitle={`共 ${worlds.length} 个世界 · 每个世界都是自包含的，可以整体导出与导入`}
+      subtitle={`共 ${worlds.length} 个世界`}
       onBack={pop}
       wide
       actions={
         <>
-          <Button variant="outline" size="sm" onClick={() => { setImportError(''); setImportOpen(true) }}>
-            <Upload className="size-3.5" /><span className="hidden sm:inline">导入世界</span><span className="sm:hidden">导入</span>
+          {/* 320 下标题会被这两个按钮挤掉：手机上只留图标，文字从 sm 起显示 */}
+          <Button variant="outline" size="icon-sm" className="size-11 lg:h-7 sm:w-auto sm:px-2" aria-label="导入世界" title="导入世界" onClick={() => { setImportError(''); setImportOpen(true) }}>
+            <Upload className="size-4 lg:size-3.5" /><span className="hidden sm:inline">导入</span>
           </Button>
-          <Button size="sm" onClick={() => push({ name: 'world-edit' })}>
-            <Plus className="size-3.5" />新建世界
+          <Button size="icon-sm" className="size-11 lg:h-7 sm:w-auto sm:px-2" aria-label="新建世界" title="新建世界" onClick={() => push({ name: 'world-edit' })}>
+            <Plus className="size-4 lg:size-3.5" /><span className="hidden sm:inline">新建</span>
           </Button>
         </>
       }
     >
-      <div className="mb-5 flex flex-col gap-2 rounded-xl border bg-card/50 p-3.5 text-[12px] leading-relaxed text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-2.5">
-          <Layers className="mt-0.5 size-4 shrink-0 text-foreground/60" />
-          <span>
-            <span className="font-medium text-foreground/85">世界 = 玩法 + 配置 + 插件。</span>
-            未显式覆盖的字段沿用「全局配置」；导出时会把全部继承项展开成固定值，所以导入后的世界完全自包含。
-          </span>
-        </div>
-        <Button variant="ghost" size="xs" onClick={() => push({ name: 'settings', tab: 'config' })} className="shrink-0 self-start text-muted-foreground sm:self-auto">
-          管理全局配置
-        </Button>
-      </div>
-
       {worlds.length === 0 ? (
         <EmptyState
           icon={<Sparkles className="size-5" />}
@@ -132,28 +120,24 @@ export function WorldsScreen() {
                 <article
                   key={w.id}
                   className={cn(
-                    'group relative flex flex-col overflow-hidden rounded-xl border bg-card/70 transition-all duration-200 hover:border-foreground/20 hover:shadow-lg',
+                    'press relative flex flex-col overflow-hidden rounded-[3px] border bg-card/70 transition-all duration-200 active:bg-card/80 sm:hover:border-foreground/20 sm:hover:shadow-lg',
                     isCurrent && 'border-[#f2a65a]/35 shadow-[0_0_0_1px_rgba(242,166,90,0.08),0_18px_50px_-30px_rgba(242,166,90,0.35)]',
                   )}
                 >
-                  {/* 顶部色板横幅 */}
+                  {/* 顶部色板横幅：只放身份标识与操作，不再叠图标 */}
                   <div
-                    className="relative h-[62px] shrink-0 overflow-hidden"
+                    className="relative h-12 shrink-0 overflow-hidden"
                     style={{ background: `linear-gradient(125deg, ${colors.sky} 0%, ${colors.floor} 55%, ${colors.sky} 100%)` }}
                   >
                     <div
-                      className="absolute inset-0 opacity-45 transition-transform duration-500 group-hover:scale-105"
+                      className="absolute inset-0 opacity-40 sm:transition-transform sm:duration-500 sm:group-hover:scale-105"
                       style={{
                         backgroundImage: `repeating-linear-gradient(90deg, ${colors.wall}30 0 2px, transparent 2px 17px), repeating-linear-gradient(0deg, ${colors.wall}22 0 2px, transparent 2px 17px)`,
                         maskImage: 'linear-gradient(100deg, black 0%, rgba(0,0,0,0.5) 55%, transparent 100%)',
                         WebkitMaskImage: 'linear-gradient(100deg, black 0%, rgba(0,0,0,0.5) 55%, transparent 100%)',
                       }}
                     />
-                    <div
-                      className="absolute -top-10 -right-6 size-36 rounded-full opacity-40 blur-2xl"
-                      style={{ background: mode.accent }}
-                    />
-                    <div className="absolute top-2.5 left-3 flex items-center gap-1.5">
+                    <div className="absolute top-1/2 left-3 flex -translate-y-1/2 items-center gap-1.5">
                       {isCurrent ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-[#f2a65a] px-2 py-0.5 text-[10px] font-semibold text-[#1a1208] shadow">
                           <Check className="size-2.5" strokeWidth={3} />当前世界
@@ -164,29 +148,28 @@ export function WorldsScreen() {
                         </span>
                       )}
                     </div>
-                    <div className="absolute top-2.5 right-2.5 flex gap-1">
-                      <Button variant="ghost" size="icon-sm" className="size-6 text-white/60 hover:bg-white/10 hover:text-white" onClick={() => push({ name: 'world-edit', worldId: w.id })} aria-label={`编辑 ${w.name}`} title="编辑">
-                        <Pencil className="size-3" />
+                    <div className="absolute top-1/2 right-1 flex -translate-y-1/2">
+                      <Button variant="ghost" className="press size-11 text-white/60 active:bg-white/15 hover:bg-white/10 hover:text-white" onClick={() => push({ name: 'world-edit', worldId: w.id })} aria-label={`编辑 ${w.name}`} title="编辑">
+                        <Pencil className="size-4" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" className="size-6 text-white/60 hover:bg-white/10 hover:text-white" onClick={() => { saveWorld(duplicateWorld(w)); toast(`已复制为「${w.name} · 副本」`, { tone: 'success' }) }} aria-label={`复制 ${w.name}`} title="复制">
-                        <CopyPlus className="size-3" />
+                      <Button variant="ghost" className="press size-11 text-white/60 active:bg-white/15 hover:bg-white/10 hover:text-white" onClick={() => { saveWorld(duplicateWorld(w)); toast(`已复制为「${w.name} · 副本」`, { tone: 'success' }) }} aria-label={`复制 ${w.name}`} title="复制">
+                        <CopyPlus className="size-4" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" className="size-6 text-white/60 hover:bg-white/10 hover:text-white" onClick={() => handleExport(w)} aria-label={`导出 ${w.name}`} title="导出整个世界">
-                        <Download className="size-3" />
+                      <Button variant="ghost" className="press size-11 text-white/60 active:bg-white/15 hover:bg-white/10 hover:text-white" onClick={() => handleExport(w)} aria-label={`导出 ${w.name}`} title="导出整个世界">
+                        <Download className="size-4" />
                       </Button>
-                      <Button variant="ghost" size="icon-sm" className="size-6 text-white/60 hover:bg-red-400/15 hover:text-red-300" onClick={() => setDeleteTarget(w)} aria-label={`删除 ${w.name}`} title="删除">
-                        <Trash2 className="size-3" />
+                      <span className="mx-0.5 my-auto h-5 w-px bg-white/15" />
+                      <Button variant="ghost" className="press size-11 text-white/60 active:bg-red-400/20 hover:bg-red-400/15 hover:text-red-300" onClick={() => setDeleteTarget(w)} aria-label={`删除 ${w.name}`} title="删除">
+                        <Trash2 className="size-4" />
                       </Button>
                     </div>
                   </div>
 
-                  <div className="relative flex flex-1 flex-col px-4 pt-8 pb-4">
-                    <div className="absolute -top-6 left-4">
-                      <WorldIconTile icon={w.icon} accent={mode.accent} size="lg" className="bg-card shadow-lg backdrop-blur" />
-                    </div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="truncate text-[16px] font-semibold tracking-tight">{w.name}</h3>
+                  <div className="flex flex-1 flex-col px-3.5 pt-3 pb-3.5">
+                    <div className="flex items-start gap-3">
+                      <WorldIconTile icon={w.icon} accent={mode.accent} size="lg" />
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-[16px] leading-tight font-semibold">{w.name}</h3>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <ModeBadge mode={w.mode} />
                           {w.plugins && w.plugins.filter((p) => p.enabled).length > 0 && (
@@ -195,44 +178,39 @@ export function WorldsScreen() {
                         </div>
                       </div>
                     </div>
-                    <p className="mt-2.5 line-clamp-2 min-h-[36px] text-[12px] leading-relaxed text-muted-foreground">{w.description || '这个世界的作者还没有写下描述。'}</p>
 
-                    <div className="mt-3 flex flex-wrap gap-1.5">
+                    <p className="mt-2.5 line-clamp-2 text-[12.5px] leading-relaxed text-muted-foreground">{w.description || '这个世界的作者还没有写下描述。'}</p>
+
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
                       {stats.slice(0, 4).map((s) => (
-                        <span key={s.label} className="rounded-md border border-border/70 bg-background/30 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+                        <span key={s.label} className="rounded-[2px] border border-border/70 bg-background/30 px-1.5 py-0.5 text-[11px] text-muted-foreground">
                           {s.label} <span className="text-foreground/80">{s.value}</span>
                         </span>
                       ))}
                     </div>
 
-                    <div className="mt-3.5 flex items-center gap-2 rounded-lg border border-border/70 bg-background/30 px-2.5 py-2 text-[11px]">
-                      <Clock3 className="size-3.5 shrink-0 text-muted-foreground" />
+                    <div className="mt-2.5 flex items-center gap-2 text-[11.5px] text-muted-foreground">
+                      <Clock3 className="size-3.5 shrink-0" />
                       {bestTime !== null ? (
                         <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                          <span className="truncate text-muted-foreground">最佳 <span className="font-medium text-foreground tabular">{formatTime(bestTime)}</span></span>
+                          <span className="truncate">最佳 <span className="font-medium text-foreground tabular">{formatTime(bestTime)}</span></span>
                           {bestScore !== null && (
-                            <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground"><Trophy className="size-3" /><span className="font-medium text-foreground tabular">{bestScore.toLocaleString()}</span></span>
+                            <span className="inline-flex shrink-0 items-center gap-1"><Trophy className="size-3" /><span className="font-medium text-foreground tabular">{bestScore.toLocaleString()}</span></span>
                           )}
                         </span>
                       ) : (
-                        <span className="text-muted-foreground">尚无计时纪录</span>
+                        <span>尚无计时纪录</span>
                       )}
                     </div>
 
-                    <div className="mt-auto flex items-center gap-2 pt-4">
+                    <div className="mt-auto pt-3">
                       <Button
-                        size="sm"
-                        variant={isCurrent ? 'secondary' : 'default'}
-                        className="flex-1"
+                        className="press h-11 w-full text-[13.5px] lg:h-7 sm:text-[13px]"
+                        variant="default"
                         onClick={() => { if (!isCurrent) setCurrentWorldId(w.id); push({ name: 'play' }) }}
                       >
                         <Play className="size-3.5 fill-current" />{isCurrent ? '进入准备' : '设为当前并进入'}
                       </Button>
-                      {!isCurrent && (
-                        <Button variant="outline" size="sm" onClick={() => { setCurrentWorldId(w.id); toast(`已切换到「${w.name}」`, { tone: 'success' }) }}>
-                          设为当前
-                        </Button>
-                      )}
                     </div>
                   </div>
                 </article>
@@ -243,9 +221,9 @@ export function WorldsScreen() {
             <button
               type="button"
               onClick={() => push({ name: 'world-edit' })}
-              className="group flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-6 text-center transition-colors hover:border-foreground/25 hover:bg-accent/25"
+              className="group press flex min-h-[72px] items-center justify-center gap-3 rounded-[3px] border border-dashed p-4 transition-colors hover:border-foreground/25 hover:bg-accent/25 sm:min-h-[280px] sm:flex-col sm:p-6 sm:text-center"
             >
-              <span className="inline-flex size-11 items-center justify-center rounded-xl border bg-muted/40 text-muted-foreground transition-colors group-hover:bg-background group-hover:text-foreground">
+              <span className="inline-flex size-11 items-center justify-center rounded-[3px] border bg-muted/40 text-muted-foreground transition-colors group-hover:bg-background group-hover:text-foreground">
                 <Plus className="size-5" />
               </span>
               <span>
@@ -256,6 +234,18 @@ export function WorldsScreen() {
           </div>
         </>
       )}
+      <div className="mt-5 flex flex-col gap-2 rounded-[3px] border bg-card/50 p-3.5 text-[12px] leading-relaxed text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-2.5">
+          <Layers className="mt-0.5 size-4 shrink-0 text-foreground/60" />
+          <span>
+            <span className="font-medium text-foreground/85">世界 = 玩法 + 配置 + 插件。</span>
+            没显式覆盖的字段沿用全局配置；导出会把继承项展开成固定值。
+          </span>
+        </div>
+        <Button variant="ghost" className="press h-11 shrink-0 justify-start px-2 text-muted-foreground lg:h-7 sm:justify-center" onClick={() => push({ name: 'settings', tab: 'config' })}>
+          管理全局配置
+        </Button>
+      </div>
 
       {/* 导入世界 */}
       <Dialog open={importOpen} onClose={() => setImportOpen(false)} className="max-w-lg">
@@ -273,7 +263,7 @@ export function WorldsScreen() {
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-4 text-[12px] text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-accent/30 hover:text-foreground"
+            className="flex w-full items-center justify-center gap-2 rounded-[3px] border border-dashed px-3 py-4 text-[12px] text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-accent/30 hover:text-foreground"
           >
             <FileJson className="size-4" />选择一个世界文件（maze-world-*.json）
           </button>
@@ -284,7 +274,7 @@ export function WorldsScreen() {
             className="scrollbar-thin h-44 resize-none font-mono text-[11px] leading-relaxed"
             spellCheck={false}
           />
-          {importError && <div className="rounded-md border border-red-400/25 bg-red-400/[0.06] px-2.5 py-2 text-[12px] text-red-300">{importError}</div>}
+          {importError && <div className="rounded-[2px] border border-red-400/25 bg-red-400/[0.06] px-2.5 py-2 text-[12px] text-red-300">{importError}</div>}
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={() => setImportOpen(false)}>取消</Button>

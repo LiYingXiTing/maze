@@ -22,12 +22,12 @@ export function AccordionItem({
   id?: string
 }) {
   return (
-    <div id={id} className={cn('overflow-hidden rounded-xl border bg-card', className)}>
+    <div id={id} className={cn('overflow-hidden rounded-[4px] border border-border/80 bg-card/40', className)}>
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40"
+        className="press flex min-h-12 w-full items-center gap-3 px-3.5 py-3 text-left outline-none active:bg-accent/60"
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -38,7 +38,7 @@ export function AccordionItem({
         </div>
         <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', open && 'rotate-180')} />
       </button>
-      {open && <div className="border-t px-4 py-1">{children}</div>}
+      {open && <div className="border-t border-border/70 px-3.5 py-1">{children}</div>}
     </div>
   )
 }
