@@ -33,6 +33,19 @@ function useModalLifecycle(open: boolean, onClose: () => void) {
       prev?.focus?.()
     }
   }, [open, onClose])
+  // 有弹层时让全局提示避开底部弹层/按钮区：Toast 自动移到左上角
+  React.useEffect(() => {
+    if (!open) return
+    const body = document.body
+    const count = Number(body.dataset.modalCount || 0)
+    body.dataset.modalCount = String(count + 1)
+    body.classList.add('modal-open')
+    return () => {
+      const left = Math.max(0, Number(body.dataset.modalCount || 1) - 1)
+      body.dataset.modalCount = String(left)
+      if (left === 0) body.classList.remove('modal-open')
+    }
+  }, [open])
 }
 
 export function Dialog({

@@ -197,12 +197,35 @@
   }
 }
 
+/* ---------------- toast ---------------- */
+/* 移动优先：底部居中的 Snackbar，不遮挡顶部标题栏与返回键；对局中抬高到操作栏上方 */
+.toast-stack {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+}
+body.in-game .toast-stack {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--game-dock-h, 64px) + 14px);
+}
+/* 弹层打开时（大厅、路标、确认框等）提示移到左上角，不压住底部操作区与面板内容 */
+body.modal-open .toast-stack {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  bottom: auto;
+  align-items: flex-start;
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
 /* ---------------- game screen ---------------- */
 .game-touch-only { display: block; }
 .game-desktop-only { display: none; }
-@media (min-width: 1024px) and (pointer: fine) {
+/* 左下方是移动摇杆的触控区，未触摸时完全隐藏；其余画面用于拖动环顾 */
+.game-touch-zone { width: 62%; height: 46%; touch-action: none; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .game-touch-zone { width: 42%; height: 100%; }
+}
+@media (hover: hover) and (pointer: fine) {
   .game-touch-only { display: none; }
   .game-desktop-only { display: flex; }
+  .game-touch-zone { display: none; }
 }
 .maze-game canvas { touch-action: none; }
 

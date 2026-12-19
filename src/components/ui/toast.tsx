@@ -14,12 +14,18 @@ interface ToastItem {
 
 interface ToastContextValue {
   toast: (message: string, opts?: { title?: string; tone?: ToastTone; duration?: number }) => void
+  clear: () => void
 }
 
-export const ToastContext = React.createContext<ToastContextValue>({ toast: () => {} })
+export const ToastContext = React.createContext<ToastContextValue>({ toast: () => {}, clear: () => {} })
 
 export function useToast() {
   return React.useContext(ToastContext).toast
+}
+
+/** 进入暂停/结算等沉浸式遮罩时清空残留提示，避免提醒压在弹层上 */
+export function useClearToasts() {
+  return React.useContext(ToastContext).clear
 }
 
 const icons: Record<ToastTone, React.ReactNode> = {
@@ -48,13 +54,19 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     timers.current.set(id, timer)
   }, [remove])
 
-  const value = React.useMemo(() => ({ toast }), [toast])
+  const clear = React.useCallback(() => {
+    for (const timer of timers.current.values()) window.clearTimeout(timer)
+    timers.current.clear()
+    setItems([])
+  }, [])
+
+  const value = React.useMemo(() => ({ toast, clear }), [toast, clear])
 
   return (
     <ToastContext.Provider value={value}>
       {children}
       {typeof document !== 'undefined' && createPortal(
-        <div className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[200] flex flex-col items-center gap-2 px-3 sm:inset-x-auto sm:top-auto sm:right-6 sm:bottom-6 sm:items-end sm:px-0">
+        <div className="toast-stack pointer-events-none fixed inset-x-0 z-[200] flex flex-col items-center gap-2 px-3">
           {items.map((t) => (
             <div
               key={t.id}
@@ -66,7 +78,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 {t.title && <div className="text-[13px] font-medium">{t.title}</div>}
                 <div className={cn('text-[13px] leading-snug text-foreground/85', t.title && 'mt-0.5 text-muted-foreground')}>{t.message}</div>
               </div>
-              <button onClick={() => remove(t.id)} className="ml-1 -mr-0.5 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground" aria-label="关闭提示">
+              <button
+                onClick={() => remove(t.id)}
+                className="-my-1.5 -mr-1.5 grid size-10 shrink-0 place-items-center rounded-[3px] text-muted-foreground transition-colors active:bg-white/10"
+                aria-label="关闭提示"
+              >
                 <span className="block text-base leading-none">×</span>
               </button>
             </div>
