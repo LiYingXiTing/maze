@@ -1,0 +1,858 @@
+import type {
+  AlgorithmId,
+  ConfigOverrides,
+  CustomFeatures,
+  GhostSpec,
+  LayerSpec,
+  MazeConfig,
+  MinimapMode,
+  ModeId,
+  RunStats,
+  ScoreBreakdown,
+  ScoreLine,
+  SessionMode,
+  VerticalMode,
+} from './types'
+import { clamp, hashString, lerp, makeRng, mixHex } from './utils'
+
+export const SIZES = { min: 21, max: 999, step: 2 }
+export const MAX_CHASERS = 8
+export const MAX_ERASE_LIMIT = 28
+export const MAX_GHOST_STRENGTH = 5
+
+export const DEFAULT_CUSTOM: CustomFeatures = {
+  beans: false,
+  pacGhosts: false,
+  chasers: false,
+  items: false,
+  vertical: 'none',
+  overlap: false,
+  infinite: false,
+}
+
+export const DEFAULT_CONFIG: MazeConfig = {
+  width: 31,
+  height: 31,
+  algorithm: 'dfs',
+  fogStrength: 4,
+  minimapEnabled: true,
+  minimapMode: 'compass',
+  minimapRadius: 5,
+  minimapShowEntities: true,
+  minimapExploredOnly: true,
+  minimapShowWaypoints: true,
+  minimapTeleportEnabled: false,
+  wallColor: '#d9d2c3',
+  skyColor: '#090a0d',
+  floorColor: '#17181d',
+  viewBob: 32,
+  fov: 78,
+  sprintMultiplier: 1.5,
+  waypointsEnabled: true,
+  waypointTeleportEnabled: false,
+  waypointEraseLimit: 3,
+  pacGhostCount: 2,
+  pacGhostStrength: 2,
+  escapeGhosts: [
+    { strength: 2, spawn: 'start' },
+    { strength: 3, spawn: 'random' },
+  ],
+  layerCount: 3,
+  ladderDensity: 2.5,
+  layerVariation: 35,
+  layers: null,
+  overlapStrandCount: 3,
+  overlapFear: 3,
+  sixdofWallHeight: 5,
+  infiniteNextCount: -1,
+  custom: { ...DEFAULT_CUSTOM },
+}
+
+export const ALGORITHM_LABELS: Record<AlgorithmId, string> = {
+  dfs: '深度优先 · 长回廊',
+  prim: '随机 Prim · 碎岔路',
+  kruskal: 'Kruskal · 均匀网络',
+}
+
+export const GHOST_STRENGTH_LABELS = ['慵懒', '游荡', '警觉', '猎手', '梦魇']
+export const FEAR_LABELS = ['一星 · 微风', '二星 · 薄雾', '三星 · 低语', '四星 · 凝视', '五星 · 深渊']
+
+export const MODE_ORDER: ModeId[] = [
+  'basic',
+  'pacman',
+  'escape',
+  'items',
+  'layers',
+  'overlap',
+  'sixdof',
+  'infinite',
+  'custom',
+]
+
+export interface ModeMeta {
+  id: ModeId
+  name: string
+  en: string
+  tagline: string
+  description: string
+  accent: string
+  depth: string
+  duration: string
+  rules: string[]
+}
+
+export const MODES: Record<ModeId, ModeMeta> = {
+  basic: {
+    id: 'basic',
+    name: '普通',
+    en: 'CLASSIC',
+    tagline: '从起点，走到终点。',
+    description: '最纯粹的网格迷宫。只有回廊、迷雾与出口，把注意力交还给方向感。',
+    accent: '#f2a65a',
+    depth: '纯粹',
+    duration: '约 1–4 分钟',
+    rules: ['网格迷宫中从起点步行至终点', '无额外计分项', '所有基础与视觉配置均可调整'],
+  },
+  pacman: {
+    id: 'pacman',
+    name: '吃豆人',
+    en: 'PACHAZE',
+    tagline: '收集豆子，甩开幽灵。',
+    description: '回廊里散落着发光的豆子，幽灵在岔路口游荡。吃得越多，分数越高。',
+    accent: '#f5c451',
+    depth: '收集',
+    duration: '约 2–5 分钟',
+    rules: ['沿途自动吞下豆子', '幽灵会巡逻并追击，失去 3 次生命则失败', '额外计分：吃豆数量'],
+  },
+  escape: {
+    id: 'escape',
+    name: '逃亡',
+    en: 'RUN',
+    tagline: '鬼在身后醒来。',
+    description: '你有几秒钟先跑。随后，每一只鬼都会循着你的脚步追来——别被任何一只追上。',
+    accent: '#e86a58',
+    depth: '追逃',
+    duration: '约 1–3 分钟',
+    rules: ['开局短暂安全期后，鬼开始追猎', '每只鬼可单独设置强度与出生位置', '迷雾越浓，计分奖惩越高'],
+  },
+  items: {
+    id: 'items',
+    name: '道具',
+    en: 'RELICS',
+    tagline: '拾取未知，改写路线。',
+    description: '回廊中随机生成十余种道具：疾行、护甲、宝物，也可能是迟缓与混乱。',
+    accent: '#8fb3ff',
+    depth: '变数',
+    duration: '约 2–4 分钟',
+    rules: ['随机生成增益、减益与功能道具', '拾取即生效，部分道具可主动使用', '宝物与剩余道具会转化成分数'],
+  },
+  layers: {
+    id: 'layers',
+    name: '多层',
+    en: 'VERTICAL',
+    tagline: '上下求索，逐层深入。',
+    description: '数座大小不一的迷宫叠成高塔，梯子随机相连。抵达最高层，才算真正走出。',
+    accent: '#6fd3c7',
+    depth: '纵深',
+    duration: '约 4–10 分钟',
+    rules: ['每层迷宫尺寸与配色可独立配置', '靠近梯子交互即可上下攀爬', '终点位于最后一层'],
+  },
+  overlap: {
+    id: 'overlap',
+    name: '重合世界',
+    en: 'OVERLAP',
+    tagline: '多座迷宫，同一个你。',
+    description: 'N 座迷宫在同一空间交叠。理智充足时你稳定于其一，失去理智时，别人的墙会渗进来。',
+    accent: '#c49bff',
+    depth: '相位',
+    duration: '约 2–5 分钟',
+    rules: ['迷宫按不同比例映射在同一空间', '探索新区域恢复理智，原地绕圈加速流失', '与某座迷宫共鸣越深，越容易停留在那里'],
+  },
+  sixdof: {
+    id: 'sixdof',
+    name: '六自由度',
+    en: 'FREEFALL',
+    tagline: '没有上下，只有朝向。',
+    description: '视角不再被地平线锁住。抬头就向上飞，转身就向回走——真正的六自由度移动。',
+    accent: '#ff9ccf',
+    depth: '空间',
+    duration: '约 2–5 分钟',
+    rules: ['拖动视角可 360° 自由旋转，无俯仰限制', '移动方向严格跟随摄像机朝向', '墙体加高，视角摇晃自动关闭，Z / C 可翻滚'],
+  },
+  infinite: {
+    id: 'infinite',
+    name: '无限世界',
+    en: 'ENDLESS',
+    tagline: '出口之后，仍是迷宫。',
+    description: '每当你触到终点，新的迷宫便在脚下生成。可以永恒轮回，也可以设定尽头。',
+    accent: '#9be27a',
+    depth: '轮回',
+    duration: '自定义',
+    rules: ['抵达终点后立即生成下一张迷宫', '「后续迷宫数量」可设为无限或指定张数', '连续通关有额外得分累积'],
+  },
+  custom: {
+    id: 'custom',
+    name: '自定义',
+    en: 'SANDBOX',
+    tagline: '你的规则，你的世界。',
+    description: '把豆子、幽灵、追猎者、道具、层数、重合、无限模式按需拼装，还可以用世界插件编写新规则。',
+    accent: '#e4a2ff',
+    depth: '自由',
+    duration: '自由',
+    rules: ['自由启用各类玩法元素', '层数与六自由度互斥，其余可任意组合', '支持编写世界级插件扩展计分与事件'],
+  },
+}
+
+export interface SessionMeta {
+  id: SessionMode
+  name: string
+  en: string
+  description: string
+  timed: boolean
+  scored: boolean
+}
+
+export const SESSIONS: Record<SessionMode, SessionMeta> = {
+  casual: {
+    id: 'casual',
+    name: '娱乐模式',
+    en: 'CASUAL',
+    description: '不计时，不计分，不保留成绩。只为走一走。',
+    timed: false,
+    scored: false,
+  },
+  time: {
+    id: 'time',
+    name: '竞速模式',
+    en: 'TIME ATTACK',
+    description: '从起点迈出第一步开始计时，只记录通关用时。',
+    timed: true,
+    scored: false,
+  },
+  contest: {
+    id: 'contest',
+    name: '竞赛模式',
+    en: 'CONTEST',
+    description: '同时记录用时与分数，分数详情随时可查。',
+    timed: true,
+    scored: true,
+  },
+}
+
+export const SESSION_ORDER: SessionMode[] = ['casual', 'time', 'contest']
+
+/* ------------------------------------------------------------------ */
+/*  config normalisation                                               */
+/* ------------------------------------------------------------------ */
+
+export function oddSize(v: number) {
+  const n = Math.round(Number.isFinite(v) ? v : 31)
+  let odd = n % 2 === 0 ? n + 1 : n
+  odd = clamp(odd, SIZES.min, SIZES.max)
+  if (odd % 2 === 0) odd -= 1
+  return odd
+}
+
+export function maxChasersFor(width: number, height: number) {
+  const cells = ((width - 1) / 2) * ((height - 1) / 2)
+  return clamp(Math.floor(cells / 110), 1, MAX_CHASERS)
+}
+
+export function deriveLayers(cfg: Pick<MazeConfig, 'width' | 'height' | 'layerCount' | 'layerVariation' | 'wallColor' | 'floorColor' | 'skyColor'>): LayerSpec[] {
+  const rng = makeRng(hashString(`layers:${cfg.width}:${cfg.height}:${cfg.layerCount}:${cfg.layerVariation}`))
+  const out: LayerSpec[] = []
+  const amt = cfg.layerVariation / 100
+  for (let i = 0; i < cfg.layerCount; i++) {
+    if (i === 0) {
+      out.push({ width: cfg.width, height: cfg.height })
+      continue
+    }
+    // 参差度：每层在基准尺寸上独立缩放并轻微偏移中心，保证长宽不同
+    const fw = 1 + (rng() * 2 - 1) * 0.38 * amt + (i % 2 === 0 ? 0.05 : -0.03) * amt
+    const fh = 1 + (rng() * 2 - 1) * 0.38 * amt + (i % 2 === 0 ? -0.04 : 0.06) * amt
+    let w = oddSize(Math.round(cfg.width * clamp(fw, 0.45, 1.7)))
+    let h = oddSize(Math.round(cfg.height * clamp(fh, 0.45, 1.7)))
+    if (w === cfg.width && h === cfg.height) {
+      w = oddSize(w + (i % 2 === 0 ? 2 : -2))
+    }
+    // 每层颜色向邻色轻微偏移，让塔有层次
+    const tint = 0.06 + 0.1 * rng()
+    out.push({
+      width: w,
+      height: h,
+      wallColor: mixHex(cfg.wallColor, i % 2 === 0 ? cfg.floorColor : cfg.skyColor, tint),
+      floorColor: cfg.floorColor,
+      skyColor: cfg.skyColor,
+    })
+  }
+  return out
+}
+
+export function sanitizeLayer(layer: Partial<LayerSpec>, fallback: LayerSpec): LayerSpec {
+  const out: LayerSpec = {
+    width: oddSize(layer.width ?? fallback.width),
+    height: oddSize(layer.height ?? fallback.height),
+  }
+  if (layer.wallColor) out.wallColor = layer.wallColor
+  if (layer.floorColor) out.floorColor = layer.floorColor
+  if (layer.skyColor) out.skyColor = layer.skyColor
+  return out
+}
+
+function normalizeCustom(input: Partial<CustomFeatures> | undefined): CustomFeatures {
+  const c = { ...DEFAULT_CUSTOM, ...(input ?? {}) }
+  const vertical: VerticalMode = c.vertical === 'layers' || c.vertical === 'sixdof' ? c.vertical : 'none'
+  return {
+    beans: !!c.beans,
+    pacGhosts: !!c.pacGhosts,
+    chasers: !!c.chasers,
+    items: !!c.items,
+    vertical,
+    overlap: !!c.overlap,
+    infinite: !!c.infinite,
+  }
+}
+
+export function normalizeGhosts(input: unknown, width: number, height: number): GhostSpec[] {
+  const max = maxChasersFor(width, height)
+  const arr = Array.isArray(input) ? input : DEFAULT_CONFIG.escapeGhosts
+  const out: GhostSpec[] = []
+  const limit = clamp(arr.length || 1, 1, max)
+  for (let i = 0; i < limit; i++) {
+    const raw = (arr[i] ?? {}) as Partial<GhostSpec>
+    out.push({
+      strength: clamp(Math.round(raw.strength ?? 2), 1, MAX_GHOST_STRENGTH),
+      spawn: raw.spawn === 'start' ? 'start' : 'random',
+    })
+  }
+  return out
+}
+
+/**
+ * 将解析后的配置补齐、夹取到合法范围，并展开派生字段（每层规格）。
+ * 该函数是幂等的：finalize(finalize(c)) === finalize(c)
+ */
+export function finalizeConfig(input: MazeConfig): MazeConfig {
+  const width = oddSize(input.width)
+  const height = oddSize(input.height)
+  const layerCount = clamp(Math.round(input.layerCount || 3), 2, 6)
+  const base: MazeConfig = {
+    width,
+    height,
+    algorithm: (['dfs', 'prim', 'kruskal'] as AlgorithmId[]).includes(input.algorithm) ? input.algorithm : 'dfs',
+    fogStrength: clamp(Math.round(input.fogStrength), 0, 10),
+    minimapEnabled: !!input.minimapEnabled,
+    minimapMode: input.minimapMode === 'global' ? 'global' : 'compass',
+    minimapRadius: clamp(Math.round(input.minimapRadius), 3, 9),
+    minimapShowEntities: !!input.minimapShowEntities,
+    minimapExploredOnly: !!input.minimapExploredOnly,
+    minimapShowWaypoints: !!input.minimapShowWaypoints,
+    minimapTeleportEnabled: !!input.minimapTeleportEnabled,
+    wallColor: /^#[0-9a-fA-F]{6}$/.test(input.wallColor) ? input.wallColor : DEFAULT_CONFIG.wallColor,
+    skyColor: /^#[0-9a-fA-F]{6}$/.test(input.skyColor) ? input.skyColor : DEFAULT_CONFIG.skyColor,
+    floorColor: /^#[0-9a-fA-F]{6}$/.test(input.floorColor) ? input.floorColor : DEFAULT_CONFIG.floorColor,
+    viewBob: clamp(Math.round(input.viewBob), 0, 100),
+    fov: clamp(Math.round(input.fov), 55, 115),
+    sprintMultiplier: Math.round(clamp(input.sprintMultiplier, 1, 3) * 100) / 100,
+    waypointsEnabled: !!input.waypointsEnabled,
+    waypointTeleportEnabled: !!input.waypointTeleportEnabled,
+    waypointEraseLimit: clamp(Math.round(input.waypointEraseLimit), 0, MAX_ERASE_LIMIT),
+    pacGhostCount: clamp(Math.round(input.pacGhostCount), 0, 5),
+    pacGhostStrength: clamp(Math.round(input.pacGhostStrength), 1, MAX_GHOST_STRENGTH),
+    escapeGhosts: normalizeGhosts(input.escapeGhosts, width, height),
+    layerCount,
+    ladderDensity: Math.round(clamp(input.ladderDensity, 0.5, 8) * 10) / 10,
+    layerVariation: clamp(Math.round(input.layerVariation), 0, 100),
+    layers: null,
+    overlapStrandCount: clamp(Math.round(input.overlapStrandCount), 2, 5),
+    overlapFear: clamp(Math.round(input.overlapFear), 1, 5),
+    sixdofWallHeight: Math.round(clamp(input.sixdofWallHeight, 4, 8) * 10) / 10,
+    infiniteNextCount: input.infiniteNextCount === -1 ? -1 : clamp(Math.round(input.infiniteNextCount || 0), 0, 20),
+    custom: normalizeCustom(input.custom),
+  }
+  const auto = deriveLayers(base)
+  const rawLayers = input.layers
+  if (Array.isArray(rawLayers) && rawLayers.length > 0) {
+    const layers: LayerSpec[] = []
+    for (let i = 0; i < layerCount; i++) {
+      layers.push(sanitizeLayer(rawLayers[i] ?? auto[i], auto[i]))
+    }
+    base.layers = layers
+  } else {
+    base.layers = auto
+  }
+  return base
+}
+
+/** 合并并解析：世界配置（非 undefined 的键）覆盖全局配置，缺省时沿用全局 */
+export function resolveConfig(overrides: ConfigOverrides | undefined, global: MazeConfig): MazeConfig {
+  const merged: Record<string, unknown> = { ...global }
+  if (overrides) {
+    for (const [k, v] of Object.entries(overrides)) {
+      if (v !== undefined) merged[k] = v
+    }
+  }
+  // 若世界覆盖了层数/基础尺寸但沿用全局的 layers，且长度不再匹配则回退到自动派生
+  const incomingLayers = overrides && overrides.layers !== undefined ? overrides.layers : global.layers
+  if (Array.isArray(incomingLayers)) {
+    const lc = clamp(Math.round(Number(merged.layerCount ?? 3)), 2, 6)
+    // 全局 layers 只有长度匹配才沿用；世界指定 null 则明确自动派生
+    if (!overrides || overrides.layers === undefined) {
+      if (incomingLayers.length !== lc) merged.layers = null
+    }
+  }
+  return finalizeConfig(merged as unknown as MazeConfig)
+}
+
+/** 世界上的“沿用全局”字段列表（没有覆盖的键） */
+export function inheritedKeys(overrides: ConfigOverrides | undefined): string[] {
+  const keys = Object.keys(DEFAULT_CONFIG) as (keyof MazeConfig)[]
+  return keys.filter((k) => overrides?.[k] === undefined)
+}
+
+export function canonicalize(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`
+  const obj = value as Record<string, unknown>
+  return `{${Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonicalize(obj[k])}`)
+    .join(',')}}`
+}
+
+export function fingerprintConfig(mode: ModeId, sessionMode: SessionMode, cfg: MazeConfig, pluginFingerprint = ''): string {
+  const canonical = canonicalize({
+    v: 2,
+    mode,
+    session: sessionMode,
+    cfg,
+    plugins: pluginFingerprint,
+  })
+  const a = hashString(canonical)
+  const b = hashString(canonical + ':salt')
+  return (a.toString(16).padStart(14, '0') + b.toString(16).padStart(14, '0')).slice(0, 20)
+}
+
+/* ------------------------------------------------------------------ */
+/*  feature resolution                                                 */
+/* ------------------------------------------------------------------ */
+
+export interface Features {
+  beans: boolean
+  pacGhosts: boolean
+  chasers: boolean
+  items: boolean
+  layers: boolean
+  sixDof: boolean
+  overlap: boolean
+  infinite: boolean
+}
+
+export function featuresFor(mode: ModeId, cfg: MazeConfig): Features {
+  const c = cfg.custom
+  const custom = mode === 'custom'
+  const vertical = custom ? c.vertical : 'none'
+  return {
+    beans: mode === 'pacman' || (custom && c.beans),
+    pacGhosts: (mode === 'pacman' && cfg.pacGhostCount > 0) || (custom && c.pacGhosts && cfg.pacGhostCount > 0),
+    chasers: mode === 'escape' || (custom && c.chasers),
+    items: mode === 'items' || (custom && c.items),
+    layers: mode === 'layers' || (custom && vertical === 'layers'),
+    sixDof: mode === 'sixdof' || (custom && vertical === 'sixdof'),
+    overlap: mode === 'overlap' || (custom && c.overlap),
+    infinite: mode === 'infinite' || (custom && c.infinite),
+  }
+}
+
+export function modeWithDynamicConfig(mode: ModeId, cfg: MazeConfig): MazeConfig {
+  // 自定义玩法中，层数/六自由度互斥已由 vertical 字段保证；这里保证层数至少为 2
+  if ((mode === 'layers' || (mode === 'custom' && cfg.custom.vertical === 'layers')) && cfg.layerCount < 2) {
+    return { ...cfg, layerCount: 2 }
+  }
+  return cfg
+}
+
+export function totalStages(cfg: MazeConfig, infinite: boolean) {
+  if (!infinite) return 1
+  return cfg.infiniteNextCount === -1 ? Infinity : cfg.infiniteNextCount + 1
+}
+
+/* ------------------------------------------------------------------ */
+/*  score                                                              */
+/* ------------------------------------------------------------------ */
+
+export function estimateParSteps(shortestSteps: number, cfg: MazeConfig, features: Features) {
+  let steps = shortestSteps
+  if (features.layers) steps *= 1.15
+  if (features.overlap) steps *= 1.25
+  if (features.sixDof) steps *= 1.1
+  if (features.beans) steps *= 1.12
+  if (features.items) steps *= 1.1
+  // 冲刺速度不会改变几何路径，但会缩短用时：折算到基准里
+  steps /= Math.max(1, cfg.sprintMultiplier) ** 0.5
+  return Math.max(12, steps)
+}
+
+export function scoreState(mode: ModeId, sessionMode: SessionMode, cfg: MazeConfig, stats: RunStats): ScoreBreakdown {
+  if (sessionMode !== 'contest' || !stats.finished) return { total: 0, lines: [] }
+  const f = featuresFor(mode, cfg)
+  const lines: ScoreLine[] = []
+  const sec = stats.timeMs / 1000
+  const par = Math.max(20, stats.parSteps * 0.43 + 11)
+
+  lines.push({ label: '抵达终点', detail: '完成本局', points: 1000, kind: 'base' })
+  const timeRatio = clamp((par - sec) / par, -0.4, 1)
+  lines.push({
+    label: '用时奖励',
+    detail: `${sec.toFixed(1)}s / 基准 ${par.toFixed(0)}s`,
+    points: Math.round(timeRatio * 480),
+    kind: timeRatio >= 0 ? 'bonus' : 'penalty',
+  })
+
+  const add = (label: string, detail: string, points: number, kind: ScoreLine['kind'] = 'bonus') => {
+    if (points !== 0) lines.push({ label, detail, points: Math.round(points), kind })
+  }
+
+  const beans = f.beans ? stats.beansEaten : 0
+  const pacThreat = f.pacGhosts ? cfg.pacGhostCount * cfg.pacGhostStrength * 16 : 0
+  const chaserThreat = f.chasers ? cfg.escapeGhosts.reduce((s, g) => s + g.strength, 0) * 34 : 0
+
+  if (f.beans) {
+    add('豆子', `${stats.beansEaten} × 12`, stats.beansEaten * 12)
+    if (stats.beansEaten === stats.beansTotal && stats.beansTotal > 0) add('一颗不剩', '吃完全部豆子', 120)
+  }
+  if (f.pacGhosts) {
+    add('幽灵威胁', `${cfg.pacGhostCount} 只 · 强度 ${cfg.pacGhostStrength}`, pacThreat)
+    add('剩余生命', `${stats.livesLeft} × 40`, stats.livesLeft * 40)
+  }
+  if (f.chasers) {
+    add('追猎者威胁', `${cfg.escapeGhosts.length} 只 · 强度和 ${cfg.escapeGhosts.reduce((s, g) => s + g.strength, 0)}`, chaserThreat)
+    add('生还奖励', '未被任何鬼追上', 300)
+    const fog = cfg.fogStrength
+    const fogPoints = fog === 0 ? -140 : Math.round(fog ** 1.55 * 13)
+    add('迷雾奖惩', fog === 0 ? '关闭迷雾 · 无险可依' : `迷雾 ${fog} 级 · 越浓越危险`, fogPoints, fog === 0 ? 'penalty' : 'bonus')
+  }
+  if (f.items) {
+    add('宝物', `${stats.treasure} × 150`, stats.treasure * 150)
+    add('道具拾取', `${stats.miscPickups} × 15`, stats.miscPickups * 15)
+    add('未用复活甲', `${stats.armorLeft} × 60`, stats.armorLeft * 60)
+    add('开路奖励', `镐子破墙 ${stats.pickaxeBreaks} 次`, stats.pickaxeBreaks * 40)
+  }
+  if (f.layers) {
+    add('纵深奖励', `${stats.layersCount} 层高塔`, (stats.layersCount - 1) * 140)
+  }
+  if (f.sixDof) {
+    add('空间难度', '六自由度 · 墙体高度 ' + cfg.sixdofWallHeight.toFixed(1), 320)
+  }
+  if (f.overlap) {
+    add('残存理智', `${Math.round(stats.sanityLeft)} × 6`, stats.sanityLeft * 6)
+    add('相位共鸣', `${stats.resonances} 次 × 40`, stats.resonances * 40)
+  }
+  if (f.infinite) {
+    add('轮回累计', `已通过 ${stats.stagesCleared} 重`, stats.stageBonus)
+  }
+  if (stats.teleports > 0) {
+    add('传送修正', `${stats.teleports} 次 × -25`, stats.teleports * -25, 'penalty')
+  }
+
+  // 插件计分规则：只作用于已完成的竞赛局，在环境系数之前插入
+  const pluginLines = (stats as RunStats & { pluginLines?: ScoreLine[] }).pluginLines ?? []
+  for (const pl of pluginLines) {
+    lines.push({ ...pl, points: Math.round(pl.points), kind: 'plugin' })
+  }
+
+  const area = cfg.layers?.[0] ? cfg.layers[0].width * cfg.layers[0].height : cfg.width * cfg.height
+  const envMult = clamp(
+    1 +
+      Math.log2(Math.max(1, area / (31 * 31))) * 0.045 +
+      cfg.fogStrength * 0.018 +
+      (cfg.sprintMultiplier - 1) * 0.035 +
+      (cfg.waypointsEnabled ? 0 : 0.04) +
+      (cfg.waypointEraseLimit === 0 ? 0.02 : 0),
+    0.8,
+    1.85,
+  )
+  const pre = lines.reduce((s, l) => s + l.points, 0)
+  const envDelta = Math.round(pre * (envMult - 1))
+  lines.push({
+    label: '环境系数',
+    detail: `× ${envMult.toFixed(3)}（尺寸 / 迷雾 / 冲刺 / 限制）`,
+    points: envDelta,
+    kind: 'multiplier',
+  })
+  const total = Math.max(0, pre + envDelta)
+  return { total, lines }
+}
+
+export function emptyStats(parSteps = 50): RunStats {
+  return {
+    steps: 0,
+    parSteps,
+    beansEaten: 0,
+    beansTotal: 0,
+    livesLeft: 3,
+    treasure: 0,
+    miscPickups: 0,
+    armorLeft: 0,
+    pickaxeBreaks: 0,
+    sanityLeft: 100,
+    resonances: 0,
+    stageBonus: 0,
+    stagesCleared: 0,
+    teleports: 0,
+    layersCount: 1,
+    sixDof: false,
+    overlap: false,
+    timeMs: 0,
+    finished: false,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  metadata for forms & summaries                                     */
+/* ------------------------------------------------------------------ */
+
+export type FieldType = 'select' | 'number' | 'slider' | 'switch' | 'color' | 'segmented' | 'ghosts' | 'layers' | 'custom' | 'infinite'
+
+export interface FieldMeta {
+  key: keyof MazeConfig
+  label: string
+  type: FieldType
+  help?: string
+  min?: number
+  max?: number
+  step?: number
+  unit?: string
+  options?: { value: string | number; label: string }[]
+  showIf?: (cfg: MazeConfig) => boolean
+}
+
+export interface SectionMeta {
+  id: string
+  title: string
+  description: string
+  fields: FieldMeta[]
+}
+
+export const CONFIG_SECTIONS: SectionMeta[] = [
+  {
+    id: 'custom',
+    title: '元素开关',
+    description: '把想要的玩法拼在一起。层数与六自由度互斥，其余可自由叠加。',
+    fields: [{ key: 'custom', label: '启用元素', type: 'custom' }],
+  },
+  {
+    id: 'maze',
+    title: '迷宫与生成',
+    description: '世界的骨架。尺寸会自动取奇数，长宽可以不同。',
+    fields: [
+      {
+        key: 'algorithm',
+        label: '生成算法',
+        type: 'select',
+        options: [
+          { value: 'dfs', label: ALGORITHM_LABELS.dfs },
+          { value: 'prim', label: ALGORITHM_LABELS.prim },
+          { value: 'kruskal', label: ALGORITHM_LABELS.kruskal },
+        ],
+      },
+      { key: 'width', label: '迷宫宽度', type: 'number', min: 21, max: 999, step: 2, unit: '格' },
+      { key: 'height', label: '迷宫高度', type: 'number', min: 21, max: 999, step: 2, unit: '格' },
+    ],
+  },
+  {
+    id: 'visual',
+    title: '视觉与视角',
+    description: '全部视觉项同样参与「一异即分」：换一种颜色，就是另一条计时赛道。',
+    fields: [
+      { key: 'fogStrength', label: '迷雾强度', type: 'slider', min: 0, max: 10, step: 1, help: '0 为关闭。初段重迷雾感，中段打开能见度，后段收紧压迫感。' },
+      { key: 'fov', label: '视野 FOV', type: 'slider', min: 55, max: 115, step: 1, unit: '°' },
+      { key: 'viewBob', label: '视角摇晃', type: 'slider', min: 0, max: 100, step: 1, help: '0 为关闭；六自由度玩法中自动关闭。' },
+      { key: 'sprintMultiplier', label: '疾跑速度倍率', type: 'slider', min: 1, max: 3, step: 0.05, unit: '×', help: '1 表示关闭疾跑。' },
+      { key: 'wallColor', label: '墙颜色', type: 'color' },
+      { key: 'skyColor', label: '天空颜色', type: 'color' },
+      { key: 'floorColor', label: '地板颜色', type: 'color' },
+    ],
+  },
+  {
+    id: 'minimap',
+    title: '小地图',
+    description: '罗盘式只显示身边一圈，全局式显示整张地图。',
+    fields: [
+      { key: 'minimapEnabled', label: '启用小地图', type: 'switch' },
+      { key: 'minimapMode', label: '显示模式', type: 'segmented', options: [{ value: 'compass', label: '罗盘式' }, { value: 'global', label: '全局式' }], showIf: (c) => c.minimapEnabled },
+      { key: 'minimapRadius', label: '罗盘半径', type: 'slider', min: 3, max: 9, step: 1, unit: '格', showIf: (c) => c.minimapEnabled && c.minimapMode === 'compass' },
+      { key: 'minimapExploredOnly', label: '全局式仅显示已探索', type: 'switch', help: '未探索区域以迷雾覆盖。', showIf: (c) => c.minimapEnabled && c.minimapMode === 'global' },
+      { key: 'minimapShowEntities', label: '显示实体', type: 'switch', help: '玩家、其他玩家、幽灵、鬼、道具等。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowWaypoints', label: '显示路标', type: 'switch', showIf: (c) => c.minimapEnabled && c.waypointsEnabled },
+      { key: 'minimapTeleportEnabled', label: '允许地图传送', type: 'switch', help: '罗盘式可传送至半径内任意一点；全局式可传送至全局内任意一点。点击地图即可。', showIf: (c) => c.minimapEnabled },
+    ],
+  },
+  {
+    id: 'waypoints',
+    title: '路标',
+    description: '在墙面上留下大写字母或八方向箭头。每个位置可抹去的次数有限。',
+    fields: [
+      { key: 'waypointsEnabled', label: '启用路标', type: 'switch' },
+      { key: 'waypointTeleportEnabled', label: '启用路标传送', type: 'switch', help: '靠近任意路标时，可传送到内容相同的其他路标。', showIf: (c) => c.waypointsEnabled },
+      { key: 'waypointEraseLimit', label: '同一位置最多抹去', type: 'slider', min: 0, max: MAX_ERASE_LIMIT, step: 1, unit: '次', help: '默认 3，最大 28。达到上限后该位置不可再标记。', showIf: (c) => c.waypointsEnabled },
+    ],
+  },
+  {
+    id: 'pacman',
+    title: '豆子与幽灵',
+    description: '吃豆人玩法的专属规则，也用于自定义玩法。',
+    fields: [
+      { key: 'pacGhostCount', label: '幽灵数量', type: 'slider', min: 0, max: 5, step: 1, unit: '只' },
+      { key: 'pacGhostStrength', label: '幽灵强度', type: 'slider', min: 1, max: 5, step: 1, help: '五档：慵懒、游荡、警觉、猎手、梦魇。' },
+    ],
+  },
+  {
+    id: 'escape',
+    title: '逃亡与追猎者',
+    description: '安全期结束后，每只鬼都会循着你的方向追来。',
+    fields: [{ key: 'escapeGhosts', label: '鬼', type: 'ghosts' }],
+  },
+  {
+    id: 'layers',
+    title: '多层高塔',
+    description: '每层都是独立迷宫，梯子把相邻两层连在一起。',
+    fields: [
+      { key: 'layerCount', label: '层数', type: 'slider', min: 2, max: 6, step: 1, unit: '层' },
+      { key: 'ladderDensity', label: '梯子密度', type: 'slider', min: 0.5, max: 8, step: 0.5, unit: '/百格' },
+      { key: 'layerVariation', label: '层均参差度', type: 'slider', min: 0, max: 100, step: 1, help: '越高，各层尺寸差异越大。' },
+      { key: 'layers', label: '逐层配置', type: 'layers', help: '默认自动参差；可逐层固定宽高、覆盖配色。' },
+    ],
+  },
+  {
+    id: 'overlap',
+    title: '重合世界',
+    description: '多座迷宫按不同比例映射到同一空间，共享同一个你。',
+    fields: [
+      { key: 'overlapStrandCount', label: '最大重合数', type: 'slider', min: 2, max: 5, step: 1, unit: '座' },
+      { key: 'overlapFear', label: '恐惧度', type: 'segmented', options: [1, 2, 3, 4, 5].map((n) => ({ value: n, label: `${'★'.repeat(n)}` })), help: '影响理智下降速率，一至五星。' },
+    ],
+  },
+  {
+    id: 'sixdof',
+    title: '六自由度适配',
+    description: '视角摇晃自动关闭，移动方向跟随摄像机；墙体加高避免飞出回廊。',
+    fields: [{ key: 'sixdofWallHeight', label: '墙体高度', type: 'slider', min: 4, max: 8, step: 0.5, unit: '格' }],
+  },
+  {
+    id: 'infinite',
+    title: '无限轮回',
+    description: '每次抵达终点，都会生成下一张迷宫。',
+    fields: [{ key: 'infiniteNextCount', label: '后续迷宫数量', type: 'infinite' }],
+  },
+]
+
+export const SECTION_MAP: Record<string, SectionMeta> = Object.fromEntries(CONFIG_SECTIONS.map((s) => [s.id, s]))
+
+export function visibleSectionIds(mode: ModeId, cfg: MazeConfig): string[] {
+  const ids = ['maze', 'visual', 'minimap', 'waypoints']
+  switch (mode) {
+    case 'pacman':
+      ids.push('pacman')
+      break
+    case 'escape':
+      ids.push('escape')
+      break
+    case 'layers':
+      ids.push('layers')
+      break
+    case 'overlap':
+      ids.push('overlap')
+      break
+    case 'sixdof':
+      ids.push('sixdof')
+      break
+    case 'infinite':
+      ids.push('infinite')
+      break
+    case 'custom': {
+      ids.unshift('custom')
+      if (cfg.custom.beans || cfg.custom.pacGhosts) ids.push('pacman')
+      if (cfg.custom.chasers) ids.push('escape')
+      if (cfg.custom.vertical === 'layers') ids.push('layers')
+      if (cfg.custom.vertical === 'sixdof') ids.push('sixdof')
+      if (cfg.custom.overlap) ids.push('overlap')
+      if (cfg.custom.infinite) ids.push('infinite')
+      break
+    }
+  }
+  if (mode === 'layers' || cfg.custom.vertical === 'layers') {
+    // 多层时基础宽高是第 1 层/基准尺寸，调整提示
+  }
+  return ids
+}
+
+export interface SummaryStat {
+  label: string
+  value: string
+}
+
+export function summaryStats(mode: ModeId, cfg: MazeConfig): SummaryStat[] {
+  const f = featuresFor(mode, cfg)
+  const out: SummaryStat[] = []
+  if (f.layers && mode === 'layers') {
+    out.push({ label: '规模', value: `${cfg.layerCount} 层 · ${cfg.layers?.[0]?.width ?? cfg.width}×${cfg.layers?.[0]?.height ?? cfg.height} 起` })
+  } else {
+    out.push({ label: '规模', value: `${cfg.width} × ${cfg.height}` })
+  }
+  out.push({ label: '迷雾', value: cfg.fogStrength === 0 ? '关闭' : `${cfg.fogStrength} 级` })
+  out.push({ label: '视野', value: `${cfg.fov}°` })
+  out.push({ label: '小地图', value: cfg.minimapEnabled ? (cfg.minimapMode === 'compass' ? `罗盘 ${cfg.minimapRadius}` : '全局') : '关闭' })
+  if (f.layers) out.push({ label: '层数', value: `${cfg.layerCount} 层` })
+  if (f.overlap) out.push({ label: '重合', value: `${cfg.overlapStrandCount} 座 · 恐惧 ${'★'.repeat(cfg.overlapFear)}` })
+  if (f.beans) out.push({ label: '豆子', value: '大量' })
+  if (f.pacGhosts) out.push({ label: '幽灵', value: `${cfg.pacGhostCount} 只 · ${GHOST_STRENGTH_LABELS[cfg.pacGhostStrength - 1]}` })
+  if (f.chasers) out.push({ label: '追猎者', value: `${cfg.escapeGhosts.length} 只` })
+  if (f.items) out.push({ label: '道具', value: '16 种随机' })
+  if (f.sixDof) out.push({ label: '墙体高度', value: `${cfg.sixdofWallHeight.toFixed(1)}` })
+  if (f.infinite) out.push({ label: '轮回', value: cfg.infiniteNextCount === -1 ? '无限' : `${cfg.infiniteNextCount} 次后续` })
+  if (mode === 'custom') out.push({ label: '元素', value: customFeatureLabels(cfg.custom).join(' + ') || '纯迷宫' })
+  return out
+}
+
+export function customFeatureLabels(c: CustomFeatures): string[] {
+  const out: string[] = []
+  if (c.beans) out.push('豆子')
+  if (c.pacGhosts) out.push('幽灵')
+  if (c.chasers) out.push('鬼')
+  if (c.items) out.push('道具')
+  if (c.vertical === 'layers') out.push('多层')
+  if (c.vertical === 'sixdof') out.push('六自由度')
+  if (c.overlap) out.push('重合')
+  if (c.infinite) out.push('无限')
+  return out
+}
+
+export function configDigest(cfg: MazeConfig): string {
+  return `${cfg.width}×${cfg.height} · ${ALGORITHM_LABELS[cfg.algorithm].split(' ')[0]} · 迷雾 ${cfg.fogStrength}`
+}
+
+export function validateWorldImport(raw: unknown): { ok: true; data: { name: string; description?: string; mode: ModeId; config: ConfigOverrides; plugins?: unknown[]; icon?: string } } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') return { ok: false, error: '文件内容不是有效的 JSON 对象' }
+  const obj = raw as Record<string, unknown>
+  const body = (obj.format === 'maze-world' && obj.world && typeof obj.world === 'object' ? obj.world : obj) as Record<string, unknown>
+  if (typeof body.mode !== 'string' || !(MODE_ORDER as string[]).includes(body.mode)) {
+    return { ok: false, error: '缺少合法的玩法类型（mode）' }
+  }
+  const cfg = body.config
+  if (!cfg || typeof cfg !== 'object') return { ok: false, error: '缺少世界配置（config）' }
+  const merged = { ...DEFAULT_CONFIG, ...(cfg as ConfigOverrides) }
+  const finalized = finalizeConfig(merged as MazeConfig)
+  return {
+    ok: true,
+    data: {
+      name: typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 40) : '导入的世界',
+      description: typeof body.description === 'string' ? body.description.slice(0, 160) : '',
+      mode: body.mode as ModeId,
+      config: finalized,
+      plugins: Array.isArray(body.plugins) ? (body.plugins as unknown[]) : undefined,
+      icon: typeof body.icon === 'string' ? body.icon : undefined,
+    },
+  }
+}
