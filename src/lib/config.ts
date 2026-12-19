@@ -1,5 +1,6 @@
 import type {
   AlgorithmId,
+  AlgorithmParamsMap,
   ConfigOverrides,
   CustomFeatures,
   GhostSpec,
@@ -11,9 +12,17 @@ import type {
   ScoreBreakdown,
   ScoreLine,
   SessionMode,
+  SprintControl,
   VerticalMode,
 } from './types'
 import { clamp, hashString, lerp, makeRng, mixHex } from './utils'
+import {
+  ALGORITHM_BY_ID,
+  ALGORITHM_SPECS,
+  defaultAlgorithmParams,
+  normalizeAlgorithmParams,
+  sanitizeAlgorithmParams,
+} from './maze'
 
 export const SIZES = { min: 21, max: 999, step: 2 }
 export const MAX_CHASERS = 8
@@ -34,11 +43,25 @@ export const DEFAULT_CONFIG: MazeConfig = {
   width: 31,
   height: 31,
   algorithm: 'dfs',
-  fogStrength: 4,
+  algorithmParams: defaultAlgorithmParams(),
+  fogEnabled: true,
+  fogEarlyDistance: 30,
+  fogMidDistance: 55,
+  fogLateDistance: 19,
+  fogDarkness: 54,
+  fogMistOpacity: 40,
+  fogPulse: 50,
+  fogTint: 40,
   minimapEnabled: true,
   minimapMode: 'compass',
   minimapRadius: 5,
-  minimapShowEntities: true,
+  minimapShowBeans: true,
+  minimapShowItems: true,
+  minimapShowGhosts: true,
+  minimapShowChasers: true,
+  minimapShowLadders: true,
+  minimapShowPlayers: true,
+  minimapShowPrevious: true,
   minimapExploredOnly: true,
   minimapShowWaypoints: true,
   minimapTeleportEnabled: false,
@@ -48,9 +71,11 @@ export const DEFAULT_CONFIG: MazeConfig = {
   viewBob: 32,
   fov: 78,
   sprintMultiplier: 1.5,
+  sprintControl: 'button',
   waypointsEnabled: true,
   waypointTeleportEnabled: false,
   waypointEraseLimit: 3,
+  playerTeleportEnabled: false,
   pacGhostCount: 2,
   pacGhostStrength: 2,
   escapeGhosts: [
@@ -68,10 +93,18 @@ export const DEFAULT_CONFIG: MazeConfig = {
   custom: { ...DEFAULT_CUSTOM },
 }
 
-export const ALGORITHM_LABELS: Record<AlgorithmId, string> = {
-  dfs: '深度优先 · 长回廊',
-  prim: '随机 Prim · 碎岔路',
-  kruskal: 'Kruskal · 均匀网络',
+export const ALGORITHM_LABELS: Record<AlgorithmId, string> = Object.fromEntries(
+  ALGORITHM_SPECS.map((sp) => [sp.id, sp.label]),
+) as Record<AlgorithmId, string>
+
+export const ALGORITHM_IDS: AlgorithmId[] = ALGORITHM_SPECS.map((sp) => sp.id)
+
+export { ALGORITHM_BY_ID, ALGORITHM_SPECS, defaultAlgorithmParams, normalizeAlgorithmParams, sanitizeAlgorithmParams }
+
+export const SPRINT_CONTROL_LABELS: Record<SprintControl, string> = {
+  button: '按钮',
+  progressive: '摇杆渐进',
+  detach: '摇杆离体',
 }
 
 export const GHOST_STRENGTH_LABELS = ['慵懒', '游荡', '警觉', '猎手', '梦魇']
@@ -183,12 +216,12 @@ export const MODES: Record<ModeId, ModeMeta> = {
     id: 'infinite',
     name: '无限世界',
     en: 'ENDLESS',
-    tagline: '出口之后，仍是迷宫。',
-    description: '每当你触到终点，新的迷宫便在脚下生成。可以永恒轮回，也可以设定尽头。',
+    tagline: '同一个世界，不断扩建。',
+    description: '每当你走到出口，世界便沿着回廊继续生长：上一段仍留在身后，像在一座属于你的世界里一段段建造下去。',
     accent: '#9be27a',
-    depth: '轮回',
+    depth: '营造',
     duration: '自定义',
-    rules: ['抵达终点后立即生成下一张迷宫', '「后续迷宫数量」可设为无限或指定张数', '连续通关有额外得分累积'],
+    rules: ['抵达出口后，世界向后扩建出下一段回廊', '可随时返回上一段已建好的迷宫，小地图会标出上一段', '「后续扩建段数」可设为无限或指定段数'],
   },
   custom: {
     id: 'custom',
@@ -244,6 +277,59 @@ export const SESSION_ORDER: SessionMode[] = ['casual', 'time', 'contest']
 /* ------------------------------------------------------------------ */
 /*  config normalisation                                               */
 /* ------------------------------------------------------------------ */
+
+/** 迷雾综合强度（0–10，仅用于计分与环境系数；关闭迷雾为 0） */
+export function fogSeverity(cfg: Pick<MazeConfig, 'fogEnabled' | 'fogLateDistance' | 'fogDarkness'>): number {
+  if (!cfg.fogEnabled) return 0
+  return Math.round(clamp((45 - cfg.fogLateDistance) / 9 + (cfg.fogDarkness / 100) * 3.2, 0.5, 10) * 10) / 10
+}
+
+/**
+ * 兼容旧存档：把旧版单值 `fogStrength` 展开为多维度迷雾配置，
+ * 把旧版总开关 `minimapShowEntities` 展开为逐实体开关。
+ */
+export function migrateLegacyConfig(input: unknown): Record<string, unknown> {
+  if (!input || typeof input !== 'object') return {}
+  const raw = { ...(input as Record<string, unknown>) }
+  if (raw.fogStrength !== undefined && raw.fogEnabled === undefined) {
+    const s = clamp(Math.round(Number(raw.fogStrength) || 0), 0, 10)
+    raw.fogEnabled = s > 0
+    if (s === 0) {
+      raw.fogEarlyDistance = 60
+      raw.fogMidDistance = 110
+      raw.fogLateDistance = 60
+      raw.fogDarkness = 0
+      raw.fogMistOpacity = 0
+      raw.fogPulse = 0
+      raw.fogTint = 0
+    } else {
+      const n = s / 10
+      raw.fogEarlyDistance = Math.round(lerp(38, 17, n))
+      raw.fogMidDistance = Math.round(lerp(68, 36, n))
+      raw.fogLateDistance = Math.round(lerp(28, 6.5, n))
+      raw.fogDarkness = Math.round((0.28 + 0.065 * s) * 100)
+      raw.fogMistOpacity = Math.round(n * 100)
+      raw.fogPulse = 50
+      raw.fogTint = Math.round(lerp(15, 70, n))
+    }
+  }
+  delete raw.fogStrength
+  if (raw.minimapShowEntities !== undefined && raw.minimapShowBeans === undefined) {
+    const on = !!raw.minimapShowEntities
+    raw.minimapShowBeans = on
+    raw.minimapShowItems = on
+    raw.minimapShowGhosts = on
+    raw.minimapShowChasers = on
+    raw.minimapShowLadders = on
+    raw.minimapShowPlayers = on
+  }
+  delete raw.minimapShowEntities
+  if (raw.sprintControl !== undefined && !['button', 'progressive', 'detach'].includes(String(raw.sprintControl))) {
+    delete raw.sprintControl
+  }
+  if (raw.playerTeleportEnabled === undefined) raw.playerTeleportEnabled = false
+  return raw
+}
 
 export function oddSize(v: number) {
   const n = Math.round(Number.isFinite(v) ? v : 31)
@@ -333,45 +419,72 @@ export function normalizeGhosts(input: unknown, width: number, height: number): 
  * 该函数是幂等的：finalize(finalize(c)) === finalize(c)
  */
 export function finalizeConfig(input: MazeConfig): MazeConfig {
-  const width = oddSize(input.width)
-  const height = oddSize(input.height)
-  const layerCount = clamp(Math.round(input.layerCount || 3), 2, 6)
+  const src = migrateLegacyConfig(input) as unknown as MazeConfig & Record<string, unknown>
+  const width = oddSize(src.width)
+  const height = oddSize(src.height)
+  const layerCount = clamp(Math.round(src.layerCount || 3), 2, 6)
+  const algorithm: AlgorithmId = ALGORITHM_IDS.includes(src.algorithm) ? src.algorithm : 'dfs'
+  const rawParams = src.algorithmParams as unknown
+  const algorithmParams = sanitizeAlgorithmParams(rawParams)
+  // 若调用方只给了当前算法的参数，也合并进来（import 旧结构时常见）
+  if (rawParams && typeof rawParams === 'object' && !(rawParams as Record<string, unknown>)[algorithm]) {
+    const direct = normalizeAlgorithmParams(algorithm, rawParams as Record<string, unknown>)
+    if (Object.keys(direct).length > 0) algorithmParams[algorithm] = direct
+  }
+  const hex = (v: unknown, fb: string) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fb)
+  const num = (v: unknown, fb: number) => (Number.isFinite(Number(v)) ? Number(v) : fb)
   const base: MazeConfig = {
     width,
     height,
-    algorithm: (['dfs', 'prim', 'kruskal'] as AlgorithmId[]).includes(input.algorithm) ? input.algorithm : 'dfs',
-    fogStrength: clamp(Math.round(input.fogStrength), 0, 10),
-    minimapEnabled: !!input.minimapEnabled,
-    minimapMode: input.minimapMode === 'global' ? 'global' : 'compass',
-    minimapRadius: clamp(Math.round(input.minimapRadius), 3, 9),
-    minimapShowEntities: !!input.minimapShowEntities,
-    minimapExploredOnly: !!input.minimapExploredOnly,
-    minimapShowWaypoints: !!input.minimapShowWaypoints,
-    minimapTeleportEnabled: !!input.minimapTeleportEnabled,
-    wallColor: /^#[0-9a-fA-F]{6}$/.test(input.wallColor) ? input.wallColor : DEFAULT_CONFIG.wallColor,
-    skyColor: /^#[0-9a-fA-F]{6}$/.test(input.skyColor) ? input.skyColor : DEFAULT_CONFIG.skyColor,
-    floorColor: /^#[0-9a-fA-F]{6}$/.test(input.floorColor) ? input.floorColor : DEFAULT_CONFIG.floorColor,
-    viewBob: clamp(Math.round(input.viewBob), 0, 100),
-    fov: clamp(Math.round(input.fov), 55, 115),
-    sprintMultiplier: Math.round(clamp(input.sprintMultiplier, 1, 3) * 100) / 100,
-    waypointsEnabled: !!input.waypointsEnabled,
-    waypointTeleportEnabled: !!input.waypointTeleportEnabled,
-    waypointEraseLimit: clamp(Math.round(input.waypointEraseLimit), 0, MAX_ERASE_LIMIT),
-    pacGhostCount: clamp(Math.round(input.pacGhostCount), 0, 5),
-    pacGhostStrength: clamp(Math.round(input.pacGhostStrength), 1, MAX_GHOST_STRENGTH),
-    escapeGhosts: normalizeGhosts(input.escapeGhosts, width, height),
+    algorithm,
+    algorithmParams,
+    fogEnabled: src.fogEnabled === undefined ? true : !!src.fogEnabled,
+    fogEarlyDistance: clamp(Math.round(num(src.fogEarlyDistance, DEFAULT_CONFIG.fogEarlyDistance)), 6, 160),
+    fogMidDistance: clamp(Math.round(num(src.fogMidDistance, DEFAULT_CONFIG.fogMidDistance)), 8, 220),
+    fogLateDistance: clamp(Math.round(num(src.fogLateDistance, DEFAULT_CONFIG.fogLateDistance)), 3, 140),
+    fogDarkness: clamp(Math.round(num(src.fogDarkness, DEFAULT_CONFIG.fogDarkness)), 0, 100),
+    fogMistOpacity: clamp(Math.round(num(src.fogMistOpacity, DEFAULT_CONFIG.fogMistOpacity)), 0, 100),
+    fogPulse: clamp(Math.round(num(src.fogPulse, DEFAULT_CONFIG.fogPulse)), 0, 100),
+    fogTint: clamp(Math.round(num(src.fogTint, DEFAULT_CONFIG.fogTint)), 0, 100),
+    minimapEnabled: src.minimapEnabled === undefined ? true : !!src.minimapEnabled,
+    minimapMode: src.minimapMode === 'global' ? 'global' : 'compass',
+    minimapRadius: clamp(Math.round(num(src.minimapRadius, DEFAULT_CONFIG.minimapRadius)), 3, 9),
+    minimapShowBeans: src.minimapShowBeans === undefined ? true : !!src.minimapShowBeans,
+    minimapShowItems: src.minimapShowItems === undefined ? true : !!src.minimapShowItems,
+    minimapShowGhosts: src.minimapShowGhosts === undefined ? true : !!src.minimapShowGhosts,
+    minimapShowChasers: src.minimapShowChasers === undefined ? true : !!src.minimapShowChasers,
+    minimapShowLadders: src.minimapShowLadders === undefined ? true : !!src.minimapShowLadders,
+    minimapShowPlayers: src.minimapShowPlayers === undefined ? true : !!src.minimapShowPlayers,
+    minimapShowPrevious: src.minimapShowPrevious === undefined ? true : !!src.minimapShowPrevious,
+    minimapExploredOnly: src.minimapExploredOnly === undefined ? true : !!src.minimapExploredOnly,
+    minimapShowWaypoints: src.minimapShowWaypoints === undefined ? true : !!src.minimapShowWaypoints,
+    minimapTeleportEnabled: !!src.minimapTeleportEnabled,
+    wallColor: hex(src.wallColor, DEFAULT_CONFIG.wallColor),
+    skyColor: hex(src.skyColor, DEFAULT_CONFIG.skyColor),
+    floorColor: hex(src.floorColor, DEFAULT_CONFIG.floorColor),
+    viewBob: clamp(Math.round(num(src.viewBob, DEFAULT_CONFIG.viewBob)), 0, 100),
+    fov: clamp(Math.round(num(src.fov, DEFAULT_CONFIG.fov)), 55, 115),
+    sprintMultiplier: Math.round(clamp(num(src.sprintMultiplier, DEFAULT_CONFIG.sprintMultiplier), 1, 3) * 100) / 100,
+    sprintControl: (['button', 'progressive', 'detach'] as SprintControl[]).includes(src.sprintControl) ? src.sprintControl : 'button',
+    waypointsEnabled: src.waypointsEnabled === undefined ? true : !!src.waypointsEnabled,
+    waypointTeleportEnabled: !!src.waypointTeleportEnabled,
+    waypointEraseLimit: clamp(Math.round(num(src.waypointEraseLimit, 3)), 0, MAX_ERASE_LIMIT),
+    playerTeleportEnabled: !!src.playerTeleportEnabled,
+    pacGhostCount: clamp(Math.round(num(src.pacGhostCount, 2)), 0, 5),
+    pacGhostStrength: clamp(Math.round(num(src.pacGhostStrength, 2)), 1, MAX_GHOST_STRENGTH),
+    escapeGhosts: normalizeGhosts(src.escapeGhosts, width, height),
     layerCount,
-    ladderDensity: Math.round(clamp(input.ladderDensity, 0.5, 8) * 10) / 10,
-    layerVariation: clamp(Math.round(input.layerVariation), 0, 100),
+    ladderDensity: Math.round(clamp(num(src.ladderDensity, 2.5), 0.5, 8) * 10) / 10,
+    layerVariation: clamp(Math.round(num(src.layerVariation, 35)), 0, 100),
     layers: null,
-    overlapStrandCount: clamp(Math.round(input.overlapStrandCount), 2, 5),
-    overlapFear: clamp(Math.round(input.overlapFear), 1, 5),
-    sixdofWallHeight: Math.round(clamp(input.sixdofWallHeight, 4, 8) * 10) / 10,
-    infiniteNextCount: input.infiniteNextCount === -1 ? -1 : clamp(Math.round(input.infiniteNextCount || 0), 0, 20),
-    custom: normalizeCustom(input.custom),
+    overlapStrandCount: clamp(Math.round(num(src.overlapStrandCount, 3)), 2, 5),
+    overlapFear: clamp(Math.round(num(src.overlapFear, 3)), 1, 5),
+    sixdofWallHeight: Math.round(clamp(num(src.sixdofWallHeight, 5), 4, 8) * 10) / 10,
+    infiniteNextCount: src.infiniteNextCount === -1 ? -1 : clamp(Math.round(num(src.infiniteNextCount, 0)), 0, 20),
+    custom: normalizeCustom(src.custom),
   }
   const auto = deriveLayers(base)
-  const rawLayers = input.layers
+  const rawLayers = src.layers
   if (Array.isArray(rawLayers) && rawLayers.length > 0) {
     const layers: LayerSpec[] = []
     for (let i = 0; i < layerCount; i++) {
@@ -386,18 +499,20 @@ export function finalizeConfig(input: MazeConfig): MazeConfig {
 
 /** 合并并解析：世界配置（非 undefined 的键）覆盖全局配置，缺省时沿用全局 */
 export function resolveConfig(overrides: ConfigOverrides | undefined, global: MazeConfig): MazeConfig {
-  const merged: Record<string, unknown> = { ...global }
+  const baseGlobal = migrateLegacyConfig(global)
+  const merged: Record<string, unknown> = { ...baseGlobal }
   if (overrides) {
-    for (const [k, v] of Object.entries(overrides)) {
+    for (const [k, v] of Object.entries(migrateLegacyConfig(overrides))) {
       if (v !== undefined) merged[k] = v
     }
   }
   // 若世界覆盖了层数/基础尺寸但沿用全局的 layers，且长度不再匹配则回退到自动派生
-  const incomingLayers = overrides && overrides.layers !== undefined ? overrides.layers : global.layers
+  const cleanOverrides = overrides ? migrateLegacyConfig(overrides) : undefined
+  const incomingLayers = cleanOverrides && cleanOverrides.layers !== undefined ? cleanOverrides.layers : baseGlobal.layers
   if (Array.isArray(incomingLayers)) {
     const lc = clamp(Math.round(Number(merged.layerCount ?? 3)), 2, 6)
     // 全局 layers 只有长度匹配才沿用；世界指定 null 则明确自动派生
-    if (!overrides || overrides.layers === undefined) {
+    if (!cleanOverrides || cleanOverrides.layers === undefined) {
       if (incomingLayers.length !== lc) merged.layers = null
     }
   }
@@ -529,9 +644,9 @@ export function scoreState(mode: ModeId, sessionMode: SessionMode, cfg: MazeConf
   if (f.chasers) {
     add('追猎者威胁', `${cfg.escapeGhosts.length} 只 · 强度和 ${cfg.escapeGhosts.reduce((s, g) => s + g.strength, 0)}`, chaserThreat)
     add('生还奖励', '未被任何鬼追上', 300)
-    const fog = cfg.fogStrength
+    const fog = fogSeverity(cfg)
     const fogPoints = fog === 0 ? -140 : Math.round(fog ** 1.55 * 13)
-    add('迷雾奖惩', fog === 0 ? '关闭迷雾 · 无险可依' : `迷雾 ${fog} 级 · 越浓越危险`, fogPoints, fog === 0 ? 'penalty' : 'bonus')
+    add('迷雾奖惩', fog === 0 ? '关闭迷雾 · 无险可依' : `迷雾强度 ${fog.toFixed(1)} · 越浓越危险`, fogPoints, fog === 0 ? 'penalty' : 'bonus')
   }
   if (f.items) {
     add('宝物', `${stats.treasure} × 150`, stats.treasure * 150)
@@ -550,7 +665,7 @@ export function scoreState(mode: ModeId, sessionMode: SessionMode, cfg: MazeConf
     add('相位共鸣', `${stats.resonances} 次 × 40`, stats.resonances * 40)
   }
   if (f.infinite) {
-    add('轮回累计', `已通过 ${stats.stagesCleared} 重`, stats.stageBonus)
+    add('营造累计', `已扩建 ${stats.stagesCleared} 段`, stats.stageBonus)
   }
   if (stats.teleports > 0) {
     add('传送修正', `${stats.teleports} 次 × -25`, stats.teleports * -25, 'penalty')
@@ -566,7 +681,7 @@ export function scoreState(mode: ModeId, sessionMode: SessionMode, cfg: MazeConf
   const envMult = clamp(
     1 +
       Math.log2(Math.max(1, area / (31 * 31))) * 0.045 +
-      cfg.fogStrength * 0.018 +
+      fogSeverity(cfg) * 0.018 +
       (cfg.sprintMultiplier - 1) * 0.035 +
       (cfg.waypointsEnabled ? 0 : 0.04) +
       (cfg.waypointEraseLimit === 0 ? 0.02 : 0),
@@ -613,7 +728,7 @@ export function emptyStats(parSteps = 50): RunStats {
 /*  metadata for forms & summaries                                     */
 /* ------------------------------------------------------------------ */
 
-export type FieldType = 'select' | 'number' | 'slider' | 'switch' | 'color' | 'segmented' | 'ghosts' | 'layers' | 'custom' | 'infinite'
+export type FieldType = 'select' | 'number' | 'slider' | 'switch' | 'color' | 'segmented' | 'ghosts' | 'layers' | 'custom' | 'infinite' | 'algorithmParams'
 
 export interface FieldMeta {
   key: keyof MazeConfig
@@ -645,46 +760,82 @@ export const CONFIG_SECTIONS: SectionMeta[] = [
   {
     id: 'maze',
     title: '迷宫与生成',
-    description: '世界的骨架。尺寸会自动取奇数，长宽可以不同。',
+    description: '世界的骨架。尺寸会自动取奇数，长宽可以不同；每种算法都有自己的一组参数。',
     fields: [
       {
         key: 'algorithm',
         label: '生成算法',
         type: 'select',
-        options: [
-          { value: 'dfs', label: ALGORITHM_LABELS.dfs },
-          { value: 'prim', label: ALGORITHM_LABELS.prim },
-          { value: 'kruskal', label: ALGORITHM_LABELS.kruskal },
-        ],
+        options: ALGORITHM_SPECS.map((sp) => ({ value: sp.id, label: sp.label })),
       },
+      { key: 'algorithmParams', label: '算法参数', type: 'algorithmParams', help: '每个算法独立保存一组参数，切换算法后仍各自保留。' },
       { key: 'width', label: '迷宫宽度', type: 'number', min: 21, max: 999, step: 2, unit: '格' },
       { key: 'height', label: '迷宫高度', type: 'number', min: 21, max: 999, step: 2, unit: '格' },
     ],
   },
   {
+    id: 'fog',
+    title: '迷雾',
+    description: '迷雾拆成多个维度：三段能见距离、后段压暗、雾团浓度、闪烁与染色，互不牵连。',
+    fields: [
+      { key: 'fogEnabled', label: '启用迷雾', type: 'switch', help: '关闭后全程能见度拉满，竞赛模式中会扣除「无险可依」的分。' },
+      { key: 'fogEarlyDistance', label: '初段能见距离', type: 'slider', min: 6, max: 160, step: 1, unit: '格', help: '开局初段，薄雾蒙住远处，靠提灯辨认近处转角。', showIf: (c) => c.fogEnabled },
+      { key: 'fogMidDistance', label: '中段能见距离', type: 'slider', min: 8, max: 220, step: 1, unit: '格', help: '行至中段，雾气短暂让开，能看清更长一段路。', showIf: (c) => c.fogEnabled },
+      { key: 'fogLateDistance', label: '后段能见距离', type: 'slider', min: 3, max: 140, step: 1, unit: '格', help: '临近终点，视野收紧、压迫感增强。', showIf: (c) => c.fogEnabled },
+      { key: 'fogDarkness', label: '后段压暗', type: 'slider', min: 0, max: 100, step: 1, unit: '%', help: '后段环境光与提灯压暗的程度。', showIf: (c) => c.fogEnabled },
+      { key: 'fogMistOpacity', label: '雾团浓度', type: 'slider', min: 0, max: 100, step: 1, unit: '%', help: '飘浮在身边的半透明雾团数量与浓度。', showIf: (c) => c.fogEnabled },
+      { key: 'fogPulse', label: '提灯闪烁', type: 'slider', min: 0, max: 100, step: 1, unit: '%', help: '后段提灯明暗呼吸与闪烁的幅度。', showIf: (c) => c.fogEnabled },
+      { key: 'fogTint', label: '雾气染色', type: 'slider', min: 0, max: 100, step: 1, unit: '%', help: '雾气向墙色靠拢的程度：越高雾气越浓白，越低越贴近天空。', showIf: (c) => c.fogEnabled },
+    ],
+  },
+  {
     id: 'visual',
     title: '视觉与视角',
-    description: '全部视觉项同样参与「一异即分」：换一种颜色，就是另一条计时赛道。',
+    description: '颜色、视野与视角摇晃。全部视觉项同样参与「一异即分」：换一种颜色，就是另一条计时赛道。',
     fields: [
-      { key: 'fogStrength', label: '迷雾强度', type: 'slider', min: 0, max: 10, step: 1, help: '0 为关闭。初段重迷雾感，中段打开能见度，后段收紧压迫感。' },
       { key: 'fov', label: '视野 FOV', type: 'slider', min: 55, max: 115, step: 1, unit: '°' },
       { key: 'viewBob', label: '视角摇晃', type: 'slider', min: 0, max: 100, step: 1, help: '0 为关闭；六自由度玩法中自动关闭。' },
-      { key: 'sprintMultiplier', label: '疾跑速度倍率', type: 'slider', min: 1, max: 3, step: 0.05, unit: '×', help: '1 表示关闭疾跑。' },
       { key: 'wallColor', label: '墙颜色', type: 'color' },
       { key: 'skyColor', label: '天空颜色', type: 'color' },
       { key: 'floorColor', label: '地板颜色', type: 'color' },
     ],
   },
   {
+    id: 'control',
+    title: '操控与疾跑',
+    description: '疾跑速度倍率与触发方式。速度倍率影响计分；触发方式可按触屏习惯选择。',
+    fields: [
+      { key: 'sprintMultiplier', label: '疾跑速度倍率', type: 'slider', min: 1, max: 3, step: 0.05, unit: '×', help: '1 表示关闭疾跑。' },
+      {
+        key: 'sprintControl',
+        label: '疾跑控制模式',
+        type: 'segmented',
+        options: [
+          { value: 'button', label: '按钮' },
+          { value: 'progressive', label: '摇杆渐进' },
+          { value: 'detach', label: '摇杆离体' },
+        ],
+        help: '按钮：点击底部疾跑键切换（现状）。摇杆渐进：摇杆推得越深，速度由慢走渐进到疾跑。摇杆离体：把摇杆手柄推出底盘范围外、进入外侧的「疾跑球」时瞬间开启疾跑。',
+        showIf: (c) => c.sprintMultiplier > 1,
+      },
+    ],
+  },
+  {
     id: 'minimap',
     title: '小地图',
-    description: '罗盘式只显示身边一圈，全局式显示整张地图。',
+    description: '罗盘式只显示身边一圈，全局式显示整张地图。每种实体都可以单独决定是否显示。',
     fields: [
       { key: 'minimapEnabled', label: '启用小地图', type: 'switch' },
       { key: 'minimapMode', label: '显示模式', type: 'segmented', options: [{ value: 'compass', label: '罗盘式' }, { value: 'global', label: '全局式' }], showIf: (c) => c.minimapEnabled },
       { key: 'minimapRadius', label: '罗盘半径', type: 'slider', min: 3, max: 9, step: 1, unit: '格', showIf: (c) => c.minimapEnabled && c.minimapMode === 'compass' },
       { key: 'minimapExploredOnly', label: '全局式仅显示已探索', type: 'switch', help: '未探索区域以迷雾覆盖。', showIf: (c) => c.minimapEnabled && c.minimapMode === 'global' },
-      { key: 'minimapShowEntities', label: '显示实体', type: 'switch', help: '玩家、其他玩家、幽灵、鬼、道具等。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowBeans', label: '显示豆子', type: 'switch', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowItems', label: '显示道具', type: 'switch', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowGhosts', label: '显示幽灵', type: 'switch', help: '吃豆人玩法与自定义玩法中的巡逻幽灵。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowChasers', label: '显示追猎者', type: 'switch', help: '逃亡玩法与自定义玩法中苏醒后的鬼。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowLadders', label: '显示梯子', type: 'switch', help: '多层高塔中连接相邻两层的梯子位置。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowPlayers', label: '显示其他玩家', type: 'switch', help: '联机同行者的位置。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowPrevious', label: '显示上一段地图', type: 'switch', help: '无限世界中，在小地图上保留上一段已建好的迷宫缩略图。', showIf: (c) => c.minimapEnabled },
       { key: 'minimapShowWaypoints', label: '显示路标', type: 'switch', showIf: (c) => c.minimapEnabled && c.waypointsEnabled },
       { key: 'minimapTeleportEnabled', label: '允许地图传送', type: 'switch', help: '罗盘式可传送至半径内任意一点；全局式可传送至全局内任意一点。点击地图即可。', showIf: (c) => c.minimapEnabled },
     ],
@@ -700,9 +851,17 @@ export const CONFIG_SECTIONS: SectionMeta[] = [
     ],
   },
   {
+    id: 'coop',
+    title: '同行与传送',
+    description: '联机对局中玩家之间的互助规则；单人对局不生效。',
+    fields: [
+      { key: 'playerTeleportEnabled', label: '玩家间传送', type: 'switch', help: '开启后，联机同行时可在底部「同行」面板传送到其他玩家所在位置（计入传送次数，竞赛模式会扣分）。' },
+    ],
+  },
+  {
     id: 'pacman',
     title: '豆子与幽灵',
-    description: '吃豆人玩法的专属规则，也用于自定义玩法。',
+    description: '吃豆人玩法的专属规则，也用于自定义玩法。豆子会铺满所有可通行的空地。',
     fields: [
       { key: 'pacGhostCount', label: '幽灵数量', type: 'slider', min: 0, max: 5, step: 1, unit: '只' },
       { key: 'pacGhostStrength', label: '幽灵强度', type: 'slider', min: 1, max: 5, step: 1, help: '五档：慵懒、游荡、警觉、猎手、梦魇。' },
@@ -742,16 +901,16 @@ export const CONFIG_SECTIONS: SectionMeta[] = [
   },
   {
     id: 'infinite',
-    title: '无限轮回',
-    description: '每次抵达终点，都会生成下一张迷宫。',
-    fields: [{ key: 'infiniteNextCount', label: '后续迷宫数量', type: 'infinite' }],
+    title: '无限营造',
+    description: '抵达出口后，世界会在原有基础上继续扩建下一段回廊，上一段始终保留、可随时返回。',
+    fields: [{ key: 'infiniteNextCount', label: '后续扩建段数', type: 'infinite' }],
   },
 ]
 
 export const SECTION_MAP: Record<string, SectionMeta> = Object.fromEntries(CONFIG_SECTIONS.map((s) => [s.id, s]))
 
 export function visibleSectionIds(mode: ModeId, cfg: MazeConfig): string[] {
-  const ids = ['maze', 'visual', 'minimap', 'waypoints']
+  const ids = ['maze', 'fog', 'visual', 'control', 'minimap', 'waypoints', 'coop']
   switch (mode) {
     case 'pacman':
       ids.push('pacman')
@@ -801,8 +960,13 @@ export function summaryStats(mode: ModeId, cfg: MazeConfig): SummaryStat[] {
   } else {
     out.push({ label: '规模', value: `${cfg.width} × ${cfg.height}` })
   }
-  out.push({ label: '迷雾', value: cfg.fogStrength === 0 ? '关闭' : `${cfg.fogStrength} 级` })
+  out.push({ label: '生成', value: ALGORITHM_LABELS[cfg.algorithm] ?? cfg.algorithm })
+  out.push({
+    label: '迷雾',
+    value: !cfg.fogEnabled ? '关闭' : `${cfg.fogEarlyDistance}/${cfg.fogMidDistance}/${cfg.fogLateDistance} 格`,
+  })
   out.push({ label: '视野', value: `${cfg.fov}°` })
+  out.push({ label: '疾跑', value: cfg.sprintMultiplier <= 1 ? '关闭' : `×${cfg.sprintMultiplier.toFixed(2)} · ${SPRINT_CONTROL_LABELS[cfg.sprintControl]}` })
   out.push({ label: '小地图', value: cfg.minimapEnabled ? (cfg.minimapMode === 'compass' ? `罗盘 ${cfg.minimapRadius}` : '全局') : '关闭' })
   if (f.layers) out.push({ label: '层数', value: `${cfg.layerCount} 层` })
   if (f.overlap) out.push({ label: '重合', value: `${cfg.overlapStrandCount} 座 · 恐惧 ${'★'.repeat(cfg.overlapFear)}` })
@@ -811,7 +975,8 @@ export function summaryStats(mode: ModeId, cfg: MazeConfig): SummaryStat[] {
   if (f.chasers) out.push({ label: '追猎者', value: `${cfg.escapeGhosts.length} 只` })
   if (f.items) out.push({ label: '道具', value: '16 种随机' })
   if (f.sixDof) out.push({ label: '飞行升限', value: `${cfg.sixdofWallHeight.toFixed(1)} 格` })
-  if (f.infinite) out.push({ label: '轮回', value: cfg.infiniteNextCount === -1 ? '无限' : `${cfg.infiniteNextCount} 次后续` })
+  if (f.infinite) out.push({ label: '扩建', value: cfg.infiniteNextCount === -1 ? '无限' : `${cfg.infiniteNextCount} 段后续` })
+  if (cfg.playerTeleportEnabled) out.push({ label: '玩家间传送', value: '开启' })
   if (mode === 'custom') out.push({ label: '元素', value: customFeatureLabels(cfg.custom).join(' + ') || '纯迷宫' })
   return out
 }
@@ -830,7 +995,9 @@ export function customFeatureLabels(c: CustomFeatures): string[] {
 }
 
 export function configDigest(cfg: MazeConfig): string {
-  return `${cfg.width}×${cfg.height} · ${ALGORITHM_LABELS[cfg.algorithm].split(' ')[0]} · 迷雾 ${cfg.fogStrength}`
+  const algo = (ALGORITHM_LABELS[cfg.algorithm] ?? cfg.algorithm).split(' ')[0]
+  const fog = cfg.fogEnabled ? `迷雾 ${cfg.fogLateDistance}格` : '无雾'
+  return `${cfg.width}×${cfg.height} · ${algo} · ${fog}`
 }
 
 export function validateWorldImport(raw: unknown): { ok: true; data: { name: string; description?: string; mode: ModeId; config: ConfigOverrides; plugins?: unknown[]; icon?: string } } | { ok: false; error: string } {
@@ -842,7 +1009,7 @@ export function validateWorldImport(raw: unknown): { ok: true; data: { name: str
   }
   const cfg = body.config
   if (!cfg || typeof cfg !== 'object') return { ok: false, error: '缺少世界配置（config）' }
-  const merged = { ...DEFAULT_CONFIG, ...(cfg as ConfigOverrides) }
+  const merged = { ...DEFAULT_CONFIG, ...migrateLegacyConfig(cfg) }
   const finalized = finalizeConfig(merged as MazeConfig)
   return {
     ok: true,

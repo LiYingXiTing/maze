@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import type { ConfigOverrides, CustomFeatures, GhostSpec, LayerSpec, MazeConfig, ModeId } from '@/lib/types'
 import {
-  CONFIG_SECTIONS, GHOST_STRENGTH_LABELS, SECTION_MAP, deriveLayers, maxChasersFor, oddSize, visibleSectionIds,
+  ALGORITHM_BY_ID, CONFIG_SECTIONS, GHOST_STRENGTH_LABELS, SECTION_MAP, deriveLayers, maxChasersFor, oddSize, visibleSectionIds,
   type FieldMeta, type SectionMeta,
 } from '@/lib/config'
 import { clamp, cn, lerp } from '@/lib/utils'
@@ -314,20 +314,20 @@ function InfiniteEditor({ value, onChange, disabled }: { value: number; onChange
       <Segmented
         value={infinite ? 'inf' : 'fixed'}
         onValueChange={(v) => onChange(v === 'inf' ? -1 : 2)}
-        options={[{ value: 'inf', label: '无限轮回' }, { value: 'fixed', label: '指定张数' }]}
-        ariaLabel="后续迷宫数量"
+        options={[{ value: 'inf', label: '无限扩建' }, { value: 'fixed', label: '指定段数' }]}
+        ariaLabel="后续扩建段数"
       />
       {!infinite && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">后续再生成</span>
-            <span className="font-medium tabular">{value} 张 <span className="font-normal text-muted-foreground">· 共 {value + 1} 重</span></span>
+            <span className="text-muted-foreground">后续再扩建</span>
+            <span className="font-medium tabular">{value} 段 <span className="font-normal text-muted-foreground">· 共 {value + 1} 段</span></span>
           </div>
           <Slider value={value} min={0} max={20} step={1} disabled={disabled} onValueChange={onChange} />
         </div>
       )}
       <p className="text-[11px] text-muted-foreground/75">
-        {infinite ? '每次抵达终点都会生成新的迷宫与实体，直到你主动离开。' : `连续通过 ${value + 1} 张迷宫后结算；每通过一重都会累积轮回奖励。`}
+        {infinite ? '每次抵达出口，世界都会继续扩建下一段回廊；上一段仍留在身后，可随时返回。' : `连续走过 ${value + 1} 段回廊后结算；每扩建一段都会累积营造奖励。`}
       </p>
     </div>
   )
@@ -351,7 +351,7 @@ function CustomEditor({
     { key: 'chasers', title: '鬼', desc: '安全期后开始追猎的鬼，被追上即失败', icon: <Ghost className="size-4" /> },
     { key: 'items', title: '道具', desc: '十余种随机增益、减益与功能道具', icon: <PackageOpen className="size-4" /> },
     { key: 'overlap', title: '重合世界', desc: '多座迷宫交叠，引入理智与相位', icon: <Orbit className="size-4" /> },
-    { key: 'infinite', title: '无限模式', desc: '到终点后生成下一张迷宫', icon: <InfinityIcon className="size-4" /> },
+    { key: 'infinite', title: '无限模式', desc: '到终点后在同一世界继续扩建下一段', icon: <InfinityIcon className="size-4" /> },
   ]
   const vertical = c.vertical
   const setVertical = (v: string) => set({ vertical: v as CustomFeatures['vertical'] })
@@ -436,6 +436,47 @@ function CustomEditor({
   )
 }
 
+function AlgorithmParamsEditor({
+  effective, onChange, disabled,
+}: {
+  effective: MazeConfig
+  onChange: (next: Record<string, number>) => void
+  disabled?: boolean
+}) {
+  const spec = ALGORITHM_BY_ID[effective.algorithm]
+  const values = effective.algorithmParams?.[effective.algorithm] ?? {}
+  if (!spec) return null
+  const patch = (key: string, v: number) => onChange({ ...values, [key]: v })
+  return (
+    <div className="w-full space-y-2.5 py-1">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <Badge variant="secondary">{spec.label}</Badge>
+        <span className="text-[11px] leading-relaxed">{spec.blurb}</span>
+      </div>
+      <div className="space-y-2.5 border-t border-border/50 pt-2.5">
+        {spec.params.map((p) => {
+          const val = values[p.key] ?? p.default
+          return (
+            <div key={p.key} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3 text-[12.5px]">
+                <span className="text-foreground/90">{p.label}</span>
+                <span className="mono shrink-0 text-[11.5px] text-foreground/70 tabular">{val}{p.unit ?? (p.max === 100 ? '%' : '')}</span>
+              </div>
+              <Slider
+                value={val} min={p.min} max={p.max} step={p.step} disabled={disabled}
+                onValueChange={(v) => patch(p.key, Math.round(v / p.step) * p.step)}
+                aria-label={`${spec.label} · ${p.label}`}
+              />
+              {p.help && <p className="text-[11px] leading-relaxed text-muted-foreground/70">{p.help}</p>}
+            </div>
+          )
+        })}
+      </div>
+      <p className="text-[11px] leading-relaxed text-muted-foreground/70">参数按算法分别保存：切换到别的算法再切回来，原来的调校仍然保留。</p>
+    </div>
+  )
+}
+
 function FieldRow({
   field, effective, value, onChange, inheritMode, disabled,
 }: {
@@ -468,6 +509,21 @@ function FieldRow({
     )
   )
 
+  if (key === 'algorithmParams') {
+    return (
+      <div className="border-b py-3 last:border-b-0">
+        <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
+          算法参数
+          {inheritBadge}
+        </div>
+        <AlgorithmParamsEditor
+          effective={effective}
+          onChange={(next) => onChange('algorithmParams', { ...effective.algorithmParams, [effective.algorithm]: next })}
+          disabled={controlDisabled}
+        />
+      </div>
+    )
+  }
   if (key === 'custom') {
     return (
       <div className="border-b py-3 last:border-b-0">
@@ -519,7 +575,7 @@ function FieldRow({
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          后续迷宫数量 {inheritBadge}
+          后续扩建段数 {inheritBadge}
         </div>
         <InfiniteEditor value={effectiveVal as number} onChange={(v) => set(v)} disabled={controlDisabled} />
       </div>
@@ -551,9 +607,7 @@ function FieldRow({
               className="max-w-[430px] flex-1"
             />
             <span className="mono w-[74px] shrink-0 text-right text-[12px] text-foreground/75">
-              {field.key === 'fogStrength'
-                ? (Number(effectiveVal) === 0 ? '关闭' : `${effectiveVal} 级`)
-                : field.key === 'pacGhostStrength'
+              {field.key === 'pacGhostStrength'
                   ? GHOST_STRENGTH_LABELS[Number(effectiveVal) - 1]
                   : field.key === 'layerVariation'
                     ? `${effectiveVal}%`
@@ -693,21 +747,30 @@ export function ConfigForm({
 }
 
 export function FogPreview({ cfg }: { cfg: MazeConfig }) {
-  const s = cfg.fogStrength
+  const on = cfg.fogEnabled
   const items = [
-    { label: '初段 · 迷雾感', value: s === 0 ? '—' : `${lerp(38, 17, s / 10).toFixed(1)} 格`, hint: '薄雾蒙住远处，靠提灯辨认近处转角' },
-    { label: '中段 · 能见度', value: s === 0 ? '—' : `${lerp(68, 36, s / 10).toFixed(1)} 格`, hint: '雾气短暂让开，能看清更长一段路' },
-    { label: '后段 · 压迫感', value: s === 0 ? '—' : `${lerp(28, 6.5, s / 10).toFixed(1)} 格`, hint: '视野收紧、光线变暗，提灯开始闪烁' },
+    { label: '初段 · 迷雾感', value: on ? `${cfg.fogEarlyDistance.toFixed(0)} 格` : '—', hint: '薄雾蒙住远处，靠提灯辨认近处转角' },
+    { label: '中段 · 能见度', value: on ? `${cfg.fogMidDistance.toFixed(0)} 格` : '—', hint: '雾气短暂让开，能看清更长一段路' },
+    { label: '后段 · 压迫感', value: on ? `${cfg.fogLateDistance.toFixed(0)} 格` : '—', hint: '视野收紧、光线变暗，提灯开始闪烁' },
   ]
   return (
-    <div className="grid gap-2 sm:grid-cols-3">
-      {items.map((it) => (
-        <div key={it.label} className="rounded-[3px] border bg-background/40 p-2.5">
-          <div className="text-[11px] text-muted-foreground">{it.label}</div>
-          <div className="mt-0.5 text-sm font-semibold tabular">{it.value}</div>
-          <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground/75">{it.hint}</div>
-        </div>
-      ))}
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-3">
+        {items.map((it) => (
+          <div key={it.label} className="rounded-[3px] border bg-background/40 p-2.5">
+            <div className="text-[11px] text-muted-foreground">{it.label}</div>
+            <div className="mt-0.5 text-sm font-semibold tabular">{it.value}</div>
+            <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground/75">{it.hint}</div>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-muted-foreground">
+        <span>状态：<b className="font-medium text-foreground/80">{on ? '开启' : '关闭'}</b></span>
+        <span>后段压暗 {cfg.fogDarkness}%</span>
+        <span>雾团 {cfg.fogMistOpacity}%</span>
+        <span>闪烁 {cfg.fogPulse}%</span>
+        <span>染色 {cfg.fogTint}%</span>
+      </div>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import type { GameRun, MazeConfig, ModeId, SessionMode, UISettings, World, WorldPlugin } from './types'
-import { DEFAULT_CONFIG, finalizeConfig, MODE_ORDER, oddSize } from './config'
+import { DEFAULT_CONFIG, finalizeConfig, migrateLegacyConfig, MODE_ORDER, oddSize, resolveConfig } from './config'
 import { uid } from './utils'
 
 const PREFIX = 'maze-worlds:v1:'
@@ -46,6 +46,24 @@ export function defaultUiSettings(): UISettings {
   }
 }
 
+/** 起始世界预设：按旧的 0–10 强度展开为多维度迷雾配置 */
+function starterFog(s: number) {
+  if (s <= 0) {
+    return { fogEnabled: false, fogEarlyDistance: 60, fogMidDistance: 110, fogLateDistance: 60, fogDarkness: 0, fogMistOpacity: 0, fogPulse: 0, fogTint: 0 }
+  }
+  const n = s / 10
+  return {
+    fogEnabled: true,
+    fogEarlyDistance: Math.round(38 + (17 - 38) * n),
+    fogMidDistance: Math.round(68 + (36 - 68) * n),
+    fogLateDistance: Math.round(28 + (6.5 - 28) * n),
+    fogDarkness: Math.round((0.28 + 0.065 * s) * 100),
+    fogMistOpacity: Math.round(n * 100),
+    fogPulse: 50,
+    fogTint: Math.round(15 + (70 - 15) * n),
+  }
+}
+
 function starterWorlds(): World[] {
   const now = Date.now()
   const mk = (id: string, name: string, description: string, icon: string, mode: ModeId, config: World['config']): World => ({
@@ -53,15 +71,15 @@ function starterWorlds(): World[] {
   })
   return [
     mk('w-ember', '余烬回廊', '暖白石墙、低垂薄雾。第一次进入迷宫，从这里开始。', 'maze', 'basic', {
-      width: 31, height: 31, algorithm: 'dfs', fogStrength: 4, fov: 78, viewBob: 32, sprintMultiplier: 1.5,
+      width: 31, height: 31, algorithm: 'dfs', ...starterFog(4), fov: 78, viewBob: 32, sprintMultiplier: 1.5,
       wallColor: '#d9d2c3', floorColor: '#17181d', skyColor: '#090a0d',
       minimapEnabled: true, minimapMode: 'compass', minimapRadius: 5, minimapExploredOnly: true, minimapTeleportEnabled: false,
       waypointsEnabled: true, waypointTeleportEnabled: false, waypointEraseLimit: 6,
     }),
     mk('w-wraith', '雾中来客', '浓雾封锁了后半程。三只鬼在暗处醒来，别回头。', 'ghost', 'escape', {
-      width: 41, height: 41, algorithm: 'prim', fogStrength: 7, fov: 82, viewBob: 42, sprintMultiplier: 1.65,
+      width: 41, height: 41, algorithm: 'prim', ...starterFog(7), fov: 82, viewBob: 42, sprintMultiplier: 1.65,
       wallColor: '#c7c2b6', floorColor: '#111217', skyColor: '#07070b',
-      minimapEnabled: true, minimapMode: 'compass', minimapRadius: 6, minimapExploredOnly: true, minimapShowEntities: true,
+      minimapEnabled: true, minimapMode: 'compass', minimapRadius: 6, minimapExploredOnly: true,
       waypointsEnabled: true, waypointTeleportEnabled: false, waypointEraseLimit: 4,
       escapeGhosts: [
         { strength: 2, spawn: 'random' },
@@ -70,21 +88,21 @@ function starterWorlds(): World[] {
       ],
     }),
     mk('w-beans', '豆影迷踪', '金色豆子铺满回廊，三道幽灵的影子在拐角处晃动。', 'orbit', 'pacman', {
-      width: 29, height: 31, algorithm: 'kruskal', fogStrength: 2, fov: 80, viewBob: 28, sprintMultiplier: 1.7,
+      width: 29, height: 31, algorithm: 'kruskal', ...starterFog(2), fov: 80, viewBob: 28, sprintMultiplier: 1.7,
       wallColor: '#d8cfb8', floorColor: '#14130f', skyColor: '#090907',
-      minimapEnabled: true, minimapMode: 'global', minimapExploredOnly: true, minimapShowEntities: true, minimapTeleportEnabled: false,
+      minimapEnabled: true, minimapMode: 'global', minimapExploredOnly: true, minimapTeleportEnabled: false,
       waypointsEnabled: true, waypointTeleportEnabled: false, waypointEraseLimit: 3,
       pacGhostCount: 3, pacGhostStrength: 2,
     }),
     mk('w-stack', '垂直回响', '三层不等大的迷宫上下堆叠，木质梯子把它们串成一座塔。', 'layers', 'layers', {
-      width: 27, height: 27, algorithm: 'dfs', fogStrength: 5, fov: 80, viewBob: 30, sprintMultiplier: 1.55,
+      width: 27, height: 27, algorithm: 'dfs', ...starterFog(5), fov: 80, viewBob: 30, sprintMultiplier: 1.55,
       wallColor: '#b8d1cc', floorColor: '#0f1517', skyColor: '#070c0d',
       minimapEnabled: true, minimapMode: 'compass', minimapRadius: 5, minimapExploredOnly: true,
       waypointsEnabled: true, waypointTeleportEnabled: true, waypointEraseLimit: 3,
       layerCount: 3, ladderDensity: 3, layerVariation: 45, layers: null,
     }),
     mk('w-atelier', '万象工坊', '豆子、幽灵与随机道具同时出现。一份可以继续改造的自定义世界。', 'sparkles', 'custom', {
-      width: 31, height: 31, algorithm: 'prim', fogStrength: 3, fov: 82, viewBob: 24, sprintMultiplier: 1.6,
+      width: 31, height: 31, algorithm: 'prim', ...starterFog(3), fov: 82, viewBob: 24, sprintMultiplier: 1.6,
       wallColor: '#e0d6c7', floorColor: '#15141b', skyColor: '#09080e',
       minimapEnabled: true, minimapMode: 'compass', minimapRadius: 5, minimapExploredOnly: true,
       waypointsEnabled: true, waypointTeleportEnabled: false, waypointEraseLimit: 3,
@@ -99,8 +117,9 @@ function starterWorlds(): World[] {
  * 这样继承全局层配置的世界才能根据自己的基础尺寸与参差度重新派生每层。
  */
 export function normalizeGlobalConfig(raw: Partial<MazeConfig>): MazeConfig {
-  const wantsAuto = raw.layers === null || raw.layers === undefined
-  const fin = finalizeConfig({ ...DEFAULT_CONFIG, ...raw, layers: wantsAuto ? null : raw.layers } as MazeConfig)
+  const clean = migrateLegacyConfig(raw)
+  const wantsAuto = clean.layers === null || clean.layers === undefined
+  const fin = finalizeConfig({ ...DEFAULT_CONFIG, ...clean, layers: wantsAuto ? null : clean.layers } as MazeConfig)
   if (wantsAuto) fin.layers = null
   return fin
 }
@@ -186,11 +205,7 @@ export function duplicateWorld(world: World): World {
 }
 
 export function exportWorldBundle(world: World, globalCfg: MazeConfig) {
-  const resolved = finalizeConfig(
-    Object.fromEntries(
-      Object.entries({ ...globalCfg, ...Object.fromEntries(Object.entries(world.config).filter(([, v]) => v !== undefined)) }),
-    ) as unknown as MazeConfig,
-  )
+  const resolved = resolveConfig(world.config, globalCfg)
   return {
     format: 'maze-world' as const,
     version: 1 as const,
