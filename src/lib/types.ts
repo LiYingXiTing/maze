@@ -10,7 +10,19 @@ export type ModeId =
   | 'custom'
 
 export type SessionMode = 'casual' | 'time' | 'contest'
-export type AlgorithmId = 'dfs' | 'prim' | 'kruskal'
+export type AlgorithmId =
+  | 'dfs'
+  | 'prim'
+  | 'kruskal'
+  | 'growingTree'
+  | 'huntAndKill'
+  | 'aldousBroder'
+  | 'wilson'
+  | 'eller'
+  | 'recursiveDivision'
+  | 'braided'
+export type SprintControl = 'button' | 'progressive' | 'detach'
+export type AlgorithmParamsMap = Record<AlgorithmId, Record<string, number>>
 export type MinimapMode = 'compass' | 'global'
 export type VerticalMode = 'none' | 'layers' | 'sixdof'
 export type SpawnKind = 'start' | 'random'
@@ -42,11 +54,27 @@ export interface MazeConfig {
   width: number
   height: number
   algorithm: AlgorithmId
-  fogStrength: number
+  /** 每种生成算法各自的一组参数（未启用的算法也保存默认值） */
+  algorithmParams: AlgorithmParamsMap
+  /** 迷雾：正式拆分为多个维度（开关 / 三段能见度 / 压暗 / 雾团 / 闪烁 / 染色） */
+  fogEnabled: boolean
+  fogEarlyDistance: number
+  fogMidDistance: number
+  fogLateDistance: number
+  fogDarkness: number
+  fogMistOpacity: number
+  fogPulse: number
+  fogTint: number
   minimapEnabled: boolean
   minimapMode: MinimapMode
   minimapRadius: number
-  minimapShowEntities: boolean
+  minimapShowBeans: boolean
+  minimapShowItems: boolean
+  minimapShowGhosts: boolean
+  minimapShowChasers: boolean
+  minimapShowLadders: boolean
+  minimapShowPlayers: boolean
+  minimapShowPrevious: boolean
   minimapExploredOnly: boolean
   minimapShowWaypoints: boolean
   minimapTeleportEnabled: boolean
@@ -56,9 +84,13 @@ export interface MazeConfig {
   viewBob: number
   fov: number
   sprintMultiplier: number
+  /** 疾跑控制模式：按钮（现状）/ 摇杆渐进 / 摇杆离体 */
+  sprintControl: SprintControl
   waypointsEnabled: boolean
   waypointTeleportEnabled: boolean
   waypointEraseLimit: number
+  /** 联机时允许玩家之间相互传送 */
+  playerTeleportEnabled: boolean
   pacGhostCount: number
   pacGhostStrength: number
   escapeGhosts: GhostSpec[]
