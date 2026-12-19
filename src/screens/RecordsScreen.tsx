@@ -106,7 +106,7 @@ function StatChips({ run }: { run: GameRun }) {
   if (s.layersCount > 1) items.push(`${s.layersCount} 层`)
   if (s.overlap) items.push(`理智 ${Math.round(s.sanityLeft)}`)
   if (s.resonances > 0) items.push(`共鸣 ${s.resonances}`)
-  if (s.stagesCleared > 0) items.push(`轮回 ${s.stagesCleared} 重`)
+  if (s.stagesCleared > 0) items.push(`扩建 ${s.stagesCleared} 段`)
   if (s.teleports > 0) items.push(`传送 ${s.teleports} 次`)
   if (s.livesLeft !== 3 && s.livesLeft >= 0 && run.mode !== 'escape') items.push(`剩余生命 ${s.livesLeft}`)
   if (items.length === 0) return null

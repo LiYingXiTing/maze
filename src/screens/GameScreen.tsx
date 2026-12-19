@@ -2,7 +2,7 @@ import * as React from 'react'
 import {
   ArrowDown, ChevronUp, Compass, Eraser, Eye, Flag, Gauge, Ghost, Heart, Home, Keyboard, Layers,
   MapPin, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, Sparkles, Star, Target,
-  Timer, Trophy, Users, X, Zap,
+  Timer, Trophy, Undo2, Users, X, Zap,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { newSeed, useNet } from '@/lib/net'
@@ -13,7 +13,7 @@ import {
   MARK_SYMBOLS, MazeEngine,
   type EngineAction, type EngineEvent, type EngineResult, type EngineSnapshot, type MapMark,
 } from '@/lib/engine'
-import type { GameRun, GameStartPayload, MazeConfig, RunStats, ScoreLine } from '@/lib/types'
+import type { GameRun, GameStartPayload, MazeConfig, RunStats, ScoreLine, SprintControl } from '@/lib/types'
 import { MODE_ICONS } from '@/components/icons'
 import { GameMinimap, minimapModeFor } from '@/components/GameMinimap'
 import { Button } from '@/components/ui/button'
@@ -89,6 +89,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const [glitchTick, setGlitchTick] = React.useState(0)
   const [markOpen, setMarkOpen] = React.useState(false)
   const [wpOpen, setWpOpen] = React.useState(false)
+  const [playersOpen, setPlayersOpen] = React.useState(false)
   const [telePick, setTelePick] = React.useState(false)
   const [wpTargets, setWpTargets] = React.useState<{ current: MapMark; targets: MapMark[] } | null>(null)
   const [symbol, setSymbol] = React.useState('A')
@@ -98,8 +99,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const savedRef = React.useRef(false)
   const dockRef = React.useRef<HTMLDivElement>(null)
 
-  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, finished: !!result })
-  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, finished: !!result }
+  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, finished: !!result })
+  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, finished: !!result }
 
   // 对局中：Toast 抬高到操作栏上方；把操作栏实际高度写给 CSS，按钮换行时也不会遮挡
   React.useEffect(() => {
@@ -183,7 +184,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
             if (e.type === 'toast') {
               // 路标/传送面板打开时，结果直接回显在面板状态里；全局提示不压在面板上
               const cur = overlayStateRef.current
-              if (cur.markOpen || cur.wpOpen || cur.telePick) return
+              if (cur.markOpen || cur.wpOpen || cur.telePick || cur.playersOpen) return
               const tone = e.tone === 'plugin' ? 'plugin' : e.tone ?? 'default'
               toastRef.current(e.message, { tone })
             } else if (e.type === 'net') {
@@ -195,7 +196,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
           onAction: (a: EngineAction) => {
             const cur = overlayStateRef.current
             if (a === 'pause') {
-              if (cur.paused || cur.finished || cur.markOpen || cur.wpOpen || cur.telePick || cur.helpOpen) return
+              if (cur.paused || cur.finished || cur.markOpen || cur.wpOpen || cur.telePick || cur.helpOpen || cur.playersOpen) return
               engineRef.current?.setPaused(true)
               setPaused(true)
             } else if (a === 'mark') {
@@ -266,7 +267,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   }, [])
 
   // 弹层打开时暂停模拟（不影响渲染）
-  const modalOpen = markOpen || wpOpen || telePick
+  const modalOpen = markOpen || wpOpen || telePick || playersOpen
   React.useEffect(() => {
     engineRef.current?.setModalPaused(modalOpen)
   }, [modalOpen])
@@ -437,7 +438,9 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               )}
               {snap.totalStages !== 1 && (
                 <Chip icon={<RefreshCw className="size-3" />} tone="violet">
-                  轮回 {snap.stage}{snap.totalStages > 0 ? ` / ${snap.totalStages}` : ' / ∞'}
+                  {features.infinite
+                    ? `第 ${snap.stage} 段${snap.totalStages > 0 ? ` / ${snap.totalStages}` : ' / ∞'}`
+                    : `第 ${snap.stage} 段${snap.totalStages > 0 ? ` / ${snap.totalStages}` : ' / ∞'}`}
                 </Chip>
               )}
               {(features.chasers || features.pacGhosts) && (
@@ -558,8 +561,10 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       <TouchJoystick
         key={paused || result || modalOpen ? 'rest' : 'run'}
         disabled={paused || !!result || modalOpen}
+        sprintControl={cfg.sprintControl}
         onChange={(x, y) => engineRef.current?.setVirtualMove(x, y)}
-        onRelease={() => engineRef.current?.setVirtualMove(0, 0)}
+        onRelease={() => { engineRef.current?.setVirtualMove(0, 0) }}
+        onSprint={(v) => engineRef.current?.setSprintToggle(v)}
       />
 
       {/* ---------------------------- 桌面提示 ---------------------------- */}
@@ -607,7 +612,17 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               <Flag className="size-5" />
             </RoundBtn>
           )}
-          {cfg.sprintMultiplier > 1 && (
+          {features.infinite && snap?.canReturnPrev && (
+            <RoundBtn label="返回上一段" short="上一段" onClick={() => { engineRef.current?.returnToPreviousStage() }}>
+              <Undo2 className="size-5" />
+            </RoundBtn>
+          )}
+          {payload.roomCode && cfg.playerTeleportEnabled && snap && snap.remotes.length > 0 && (
+            <RoundBtn label="玩家间传送" short="同行" active={playersOpen} onClick={() => setPlayersOpen(true)}>
+              <Users className="size-5" />
+            </RoundBtn>
+          )}
+          {cfg.sprintMultiplier > 1 && cfg.sprintControl === 'button' && (
             <RoundBtn label={`疾跑 ×${cfg.sprintMultiplier}`} short="疾跑" active={sprint} onClick={toggleSprint}>
               <Zap className="size-5" />
             </RoundBtn>
@@ -963,6 +978,51 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
         </div>
       </Sheet>
 
+      {/* ------------------------------ 玩家间传送 ------------------------------ */}
+      <Sheet
+        open={playersOpen}
+        onClose={() => setPlayersOpen(false)}
+        title="玩家间传送"
+        description="选择一位同行者，传送到对方身边附近的空地（计入传送次数）。"
+      >
+        <div className="scrollbar-thin flex-1 overflow-y-auto px-4 pt-3 pb-5 sm:px-5">
+          {snap && snap.remotes.length > 0 ? (
+            <div className="space-y-2">
+              {snap.remotes.map((rp) => {
+                const samePlace = rp.layer === snap.layerIndex && rp.stage === snap.stage - 1
+                const dist = Math.hypot(rp.x - snap.map.player.x, rp.z - snap.map.player.z)
+                return (
+                  <button
+                    key={rp.id}
+                    type="button"
+                    onClick={() => { if (engineRef.current?.teleportToPlayer(rp.id)) setPlayersOpen(false) }}
+                    className="flex w-full items-center gap-3 rounded-[3px] border border-border bg-muted/30 px-3 py-2.5 text-left transition hover:bg-accent"
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sky-400/15 text-[13px] font-semibold text-sky-200">
+                      {(rp.name || '旅').slice(0, 1)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm text-foreground">{rp.name}</span>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        {samePlace ? `同层 · ${dist.toFixed(1)} 格外` : `第 ${rp.layer + 1} 层 · 第 ${rp.stage + 1} 段（不在同一处）`}
+                      </span>
+                    </span>
+                    <Users className="size-4 shrink-0 text-sky-300" />
+                  </button>
+                )
+              })}
+              <p className="pt-1 text-[11px] leading-relaxed text-muted-foreground">
+                传送会落在对方身边的空地；对方换层或进入另一段时无法直接传送。
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-[3px] border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+              当前没有可以传送的同行者。
+            </div>
+          )}
+        </div>
+      </Sheet>
+
       {/* ------------------------------ 定点传送 ------------------------------ */}
       <Dialog open={telePick} onClose={() => setTelePick(false)} className="max-w-[430px]">
         <DialogHeader>
@@ -1099,27 +1159,41 @@ function RollButton({ label, short, children, onHold }: {
 /**
  * 浮动摇杆：左下方一整块是触控区，平时完全隐藏；
  * 手指落在区域内的任意位置，底盘就在落点处出现，拖动即移动，松手即停并隐藏。
+ * sprintControl:
+ *  - progressive：手柄照常在底盘内推动，推得越深引擎渐进提速（72%→100% 线性进入疾跑）
+ *  - detach：手柄可被推离底盘范围外，外侧出现一个「疾跑球」技能区，推进去瞬间开启疾跑
  */
-function TouchJoystick({ disabled, onChange, onRelease }: {
+function TouchJoystick({ disabled, sprintControl, onChange, onRelease, onSprint }: {
   disabled: boolean
+  sprintControl: SprintControl
   onChange: (x: number, y: number) => void
   onRelease: () => void
+  onSprint?: (active: boolean) => void
 }) {
-  const [joy, setJoy] = React.useState<{ id: number; ox: number; oy: number; kx: number; ky: number } | null>(null)
+  const [joy, setJoy] = React.useState<{ id: number; ox: number; oy: number; kx: number; ky: number; sprint: boolean } | null>(null)
   const joyRef = React.useRef(joy)
   joyRef.current = joy
   const changeRef = React.useRef(onChange)
   changeRef.current = onChange
   const releaseRef = React.useRef(onRelease)
   releaseRef.current = onRelease
+  const sprintRef = React.useRef(onSprint)
+  sprintRef.current = onSprint
+  const controlRef = React.useRef(sprintControl)
+  controlRef.current = sprintControl
 
   const HALF = 58
   const MAX = 38
+  const DETACH_ENTER = 62 // 手柄离底盘中心超过该距离即进入疾跑球
+  const DETACH_EXIT = 54
+  const DETACH_MAX = 84
 
   const end = React.useCallback(() => {
     if (!joyRef.current) return
+    const wasSprint = joyRef.current.sprint
     joyRef.current = null
     setJoy(null)
+    if (wasSprint) sprintRef.current?.(false)
     releaseRef.current()
   }, [])
 
@@ -1129,24 +1203,44 @@ function TouchJoystick({ disabled, onChange, onRelease }: {
   }, [disabled, end])
   React.useEffect(() => () => {
     if (joyRef.current) {
+      const wasSprint = joyRef.current.sprint
       joyRef.current = null
+      if (wasSprint) sprintRef.current?.(false)
       releaseRef.current()
     }
   }, [])
 
   const track = (clientX: number, clientY: number, origin: { id: number; ox: number; oy: number }) => {
-    let dx = clientX - origin.ox
-    let dy = clientY - origin.oy
-    const len = Math.hypot(dx, dy)
-    if (len > MAX) {
-      dx = (dx / len) * MAX
-      dy = (dy / len) * MAX
+    const rawDx = clientX - origin.ox
+    const rawDy = clientY - origin.oy
+    const rawLen = Math.hypot(rawDx, rawDy)
+    const detach = controlRef.current === 'detach'
+    const travelLimit = detach ? DETACH_MAX : MAX
+    let dx = rawDx
+    let dy = rawDy
+    if (rawLen > travelLimit) {
+      dx = (rawDx / rawLen) * travelLimit
+      dy = (rawDy / rawLen) * travelLimit
     }
-    const next = { ...origin, kx: dx, ky: dy }
+    // 移动量按标准行程 MAX 归一化；离体模式下推出底盘外仍保持满推
+    const mvx = Math.max(-1, Math.min(1, dx / MAX))
+    const mvy = Math.max(-1, Math.min(1, -dy / MAX))
+    let sprint = false
+    if (detach) {
+      const prev = joyRef.current?.sprint ?? false
+      sprint = prev ? rawLen >= DETACH_EXIT : rawLen >= DETACH_ENTER
+      if (joyRef.current && prev !== sprint) sprintRef.current?.(sprint)
+    }
+    const next = { ...origin, kx: dx, ky: dy, sprint }
     joyRef.current = next
     setJoy(next)
-    changeRef.current(dx / MAX, -dy / MAX)
+    changeRef.current(mvx, mvy)
   }
+
+  const orbAngle = joy ? Math.atan2(joy.ky, joy.kx) : 0
+  const hasDir = joy ? Math.hypot(joy.kx, joy.ky) > 2 : false
+  const orbX = joy ? joy.ox + Math.cos(hasDir ? orbAngle : Math.PI / 2) * 73 : 0
+  const orbY = joy ? joy.oy + Math.sin(hasDir ? orbAngle : Math.PI / 2) * 73 : 0
 
   return (
     <>
@@ -1159,9 +1253,10 @@ function TouchJoystick({ disabled, onChange, onRelease }: {
           if (e.pointerType === 'mouse' && e.button !== 0) return
           e.preventDefault()
           e.stopPropagation()
-          // 底盘出现在手指落点；只做视口内的最小收边，保证整个圆盘可见
-          const ox = clamp(e.clientX, HALF + 6, window.innerWidth - HALF - 6)
-          const oy = clamp(e.clientY, HALF + 6, window.innerHeight - HALF - 6)
+          // 底盘出现在手指落点；做视口内的最小收边，保证圆盘与外侧疾跑球都可见
+          const margin = sprintControl === 'detach' ? HALF + 24 : HALF + 6
+          const ox = clamp(e.clientX, margin, window.innerWidth - margin)
+          const oy = clamp(e.clientY, margin, window.innerHeight - margin)
           try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* noop */ }
           track(e.clientX, e.clientY, { id: e.pointerId, ox, oy })
         }}
@@ -1175,6 +1270,21 @@ function TouchJoystick({ disabled, onChange, onRelease }: {
         onPointerCancel={(e) => { if (joyRef.current?.id === e.pointerId) end() }}
         onLostPointerCapture={(e) => { if (joyRef.current?.id === e.pointerId) end() }}
       />
+      {joy && sprintControl === 'detach' && (
+        <div
+          data-sprint-orb=""
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none fixed z-20 grid size-[38px] place-items-center rounded-full border transition-colors',
+            joy.sprint
+              ? 'border-amber-300/80 bg-amber-300/35 text-amber-100 shadow-[0_0_18px_rgba(252,211,77,0.55)]'
+              : 'border-white/30 bg-black/40 text-white/60 backdrop-blur-md',
+          )}
+          style={{ left: orbX, top: orbY, transform: 'translate(-50%, -50%)' }}
+        >
+          <Zap className="size-4" />
+        </div>
+      )}
       {joy && (
         <div
           data-joystick-base=""
@@ -1182,11 +1292,17 @@ function TouchJoystick({ disabled, onChange, onRelease }: {
           className="pointer-events-none fixed z-20 size-[116px] touch-none"
           style={{ left: joy.ox, top: joy.oy, transform: 'translate(-50%, -50%)' }}
         >
-          <div className="absolute inset-0 rounded-full border border-white/20 bg-black/35 shadow-2xl backdrop-blur-md" />
+          <div className={cn(
+            'absolute inset-0 rounded-full border bg-black/35 shadow-2xl backdrop-blur-md',
+            joy.sprint ? 'border-amber-300/50' : 'border-white/20',
+          )} />
           <div className="absolute inset-3 rounded-full border border-white/10" />
           <div className="absolute top-1/2 left-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/25" />
           <div
-            className="absolute top-1/2 left-1/2 grid size-12 place-items-center rounded-full border border-white/35 bg-white/25 shadow-lg backdrop-blur-sm"
+            className={cn(
+              'absolute top-1/2 left-1/2 grid size-12 place-items-center rounded-full border shadow-lg backdrop-blur-sm',
+              joy.sprint ? 'border-amber-300/70 bg-amber-300/35' : 'border-white/35 bg-white/25',
+            )}
             style={{ transform: `translate(calc(-50% + ${joy.kx}px), calc(-50% + ${joy.ky}px))` }}
           >
             <span className="size-3 rounded-full bg-white/75" />
@@ -1201,7 +1317,13 @@ function ControlsHelp({ features, cfg, online }: { features: Features; cfg: Maze
   const rows: [React.ReactNode, string][] = [
     [<><Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd> / 摇杆</>, '移动（按住左下区域拖动；六自由度下严格沿视线方向）'],
     ['拖动画面 / 触屏滑动 / 鼠标点击锁定', '转动视角'],
-    [<><Kbd>Shift</Kbd> / 疾跑键</>, cfg.sprintMultiplier > 1 ? `疾跑（×${cfg.sprintMultiplier}）` : '疾跑（本世界已关闭）'],
+    cfg.sprintMultiplier <= 1
+      ? [<><Kbd>Shift</Kbd> / 疾跑键</>, '疾跑（本世界已关闭）']
+      : cfg.sprintControl === 'progressive'
+        ? [<>摇杆推深</>, `摇杆越推越深，速度从走路渐进到疾跑（×${cfg.sprintMultiplier}）；满推为全速疾跑`]
+        : cfg.sprintControl === 'detach'
+          ? [<>摇杆离体</>, `把手柄推离底盘范围、进入外侧「疾跑球」瞬间开启疾跑（×${cfg.sprintMultiplier}），松回则退出`]
+          : [<><Kbd>Shift</Kbd> / 疾跑键</>, `点击底部疾跑键或按 Shift 切换疾跑（×${cfg.sprintMultiplier}）`],
     [<><Kbd>E</Kbd> / 交互键</>, '爬梯子 / 对墙使用镐子'],
     [<><Kbd>Q</Kbd> / 标记键</>, '对准 3 格内的墙面留下路标'],
     [<span><Kbd>X</Kbd></span>, '抹去当前对准墙面上的路标'],
@@ -1209,6 +1331,8 @@ function ControlsHelp({ features, cfg, online }: { features: Features; cfg: Maze
   if (cfg.waypointsEnabled && cfg.waypointTeleportEnabled) {
     rows.push([<><Kbd>T</Kbd> / 传送键</>, '在路标旁传送至内容相同的其他路标'])
   }
+  if (features.infinite) rows.push(['底部「上一段」', '返回上一段已建好的回廊；小地图会标出上一段的位置'])
+  if (cfg.playerTeleportEnabled) rows.push(['底部「同行」', '联机时传送到其他玩家身边的空地（计入传送次数）'])
   if (features.overlap) rows.push([<span><Kbd>R</Kbd></span>, '共鸣：切换到下一个相位'])
   if (features.sixDof) rows.push([<><Kbd>Z</Kbd><Kbd>C</Kbd> / 翻滚键</>, '向左 / 向右滚转；抬高视角即可飞越墙顶'])
   if (cfg.minimapEnabled && cfg.minimapTeleportEnabled) rows.push(['点击小地图', '传送到所选的可通行格子'])
@@ -1267,7 +1391,7 @@ function statChips(stats: RunStats, features: Features): string[] {
   if (stats.layersCount > 1) out.push(`${stats.layersCount} 层`)
   if (features.overlap) out.push(`理智 ${Math.round(stats.sanityLeft)}`)
   if (stats.resonances > 0) out.push(`共鸣 ${stats.resonances}`)
-  if (stats.stagesCleared > 0) out.push(`轮回 ${stats.stagesCleared} 重`)
+  if (stats.stagesCleared > 0) out.push(`扩建 ${stats.stagesCleared} 段`)
   if (stats.teleports > 0) out.push(`传送 ${stats.teleports} 次`)
   return out
 }

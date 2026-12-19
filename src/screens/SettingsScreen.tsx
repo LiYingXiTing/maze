@@ -6,7 +6,7 @@ import {
 import { useApp } from '@/lib/app-context'
 import { useNet } from '@/lib/net'
 import {
-  CONFIG_SECTIONS, DEFAULT_CONFIG, MODES, SESSIONS, fingerprintConfig, resolveConfig, summaryStats,
+  ALGORITHM_LABELS, CONFIG_SECTIONS, DEFAULT_CONFIG, MODES, SESSIONS, fingerprintConfig, resolveConfig, summaryStats,
 } from '@/lib/config'
 import { cn, formatTime } from '@/lib/utils'
 import {
@@ -268,7 +268,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
               ))}
             </div>
             <div className="mt-3 rounded-[3px] border border-dashed px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
-              <b className="font-medium text-foreground/80">迷雾的三段设计：</b>开局初段强调「迷雾感」，中段短暂打开能见度让你确认方向，后段逐步收紧视野、压暗环境并让提灯闪烁，进入「恐怖氛围」。迷雾强度 0 表示完全关闭。
+              <b className="font-medium text-foreground/80">迷雾由多个独立维度组成：</b>开局初段强调「迷雾感」，中段短暂打开能见度让你确认方向，后段逐步收紧视野、压暗环境并让提灯闪烁。三段能见距离、后段压暗、雾团浓度、提灯闪烁与雾气染色均可单独调整；关闭迷雾在竞赛模式中会扣分。
             </div>
           </section>
         </div>
@@ -303,8 +303,8 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: 'gener
               <div className="mt-2.5 grid grid-cols-2 gap-2">
                 {[
                   { label: '基础尺寸', value: `${effectiveDraft.width}×${effectiveDraft.height}` },
-                  { label: '生成算法', value: effectiveDraft.algorithm === 'dfs' ? '深度优先' : effectiveDraft.algorithm === 'prim' ? '随机 Prim' : 'Kruskal' },
-                  { label: '迷雾', value: effectiveDraft.fogStrength === 0 ? '关闭' : `${effectiveDraft.fogStrength} 级` },
+                  { label: '生成算法', value: ALGORITHM_LABELS[effectiveDraft.algorithm].split(' ')[0] },
+                  { label: '迷雾', value: !effectiveDraft.fogEnabled ? '关闭' : `${effectiveDraft.fogEarlyDistance}/${effectiveDraft.fogMidDistance}/${effectiveDraft.fogLateDistance} 格` },
                   { label: '视野', value: `${effectiveDraft.fov}°` },
                   { label: '疾跑', value: effectiveDraft.sprintMultiplier <= 1 ? '关闭' : `× ${effectiveDraft.sprintMultiplier.toFixed(2)}` },
                   { label: '小地图', value: effectiveDraft.minimapEnabled ? (effectiveDraft.minimapMode === 'compass' ? `罗盘 ${effectiveDraft.minimapRadius}` : '全局') : '关闭' },
