@@ -63,7 +63,7 @@ function NumberField({
   }
   return (
     <div className="flex items-center gap-1">
-      <Button variant="outline" size="icon-sm" disabled={disabled || value <= min} onClick={() => bump(-1)} aria-label="减少" className="size-11 shrink-0 sm:size-7">
+      <Button variant="outline" size="icon-sm" disabled={disabled || value <= min} onClick={() => bump(-1)} aria-label="减少" className="size-11 shrink-0 lg:size-7">
         <Minus className="size-3.5" />
       </Button>
       <div className="relative">
@@ -75,11 +75,11 @@ function NumberField({
           onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ''))}
           onBlur={(e) => { setFocused(false); commit(e.target.value) }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-          className={cn('h-11 w-[64px] text-center tabular sm:h-7 sm:w-[76px]', unit && 'pr-6')}
+          className={cn('h-11 w-[64px] text-center tabular lg:h-7 lg:w-[76px]', unit && 'pr-6')}
         />
         {unit && <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px] text-muted-foreground">{unit}</span>}
       </div>
-      <Button variant="outline" size="icon-sm" disabled={disabled || value >= max} onClick={() => bump(1)} aria-label="增加" className="size-11 shrink-0 sm:size-7">
+      <Button variant="outline" size="icon-sm" disabled={disabled || value >= max} onClick={() => bump(1)} aria-label="增加" className="size-11 shrink-0 lg:size-7">
         <Plus className="size-3.5" />
       </Button>
     </div>
@@ -103,7 +103,7 @@ function ColorField({ value, onChange, disabled }: { value: string; onChange: (v
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="color-input size-11 shrink-0 cursor-pointer rounded-md sm:size-7"
+        className="color-input size-11 shrink-0 cursor-pointer rounded-[2px] lg:size-7"
         aria-label="选择颜色"
       />
       <Input
@@ -113,7 +113,7 @@ function ColorField({ value, onChange, disabled }: { value: string; onChange: (v
         onChange={(e) => setText(e.target.value.toUpperCase())}
         onBlur={(e) => { setFocused(false); commit(e.target.value) }}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
-        className="h-11 w-[86px] font-mono text-[11px] tracking-wide sm:h-7"
+        className="h-11 w-[86px] font-mono text-[11px] tracking-wide lg:h-7"
         maxLength={7}
       />
     </div>
@@ -151,10 +151,10 @@ function GhostsEditor({
       </div>
       <div className="space-y-2">
         {list.slice(0, max).map((g, i) => (
-          <div key={i} className="rounded-lg border bg-background/40 p-2.5">
+          <div key={i} className="rounded-[3px] border bg-background/40 p-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[13px] font-medium">
-                <span className="inline-flex size-5 items-center justify-center rounded-md bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
+                <span className="inline-flex size-5 items-center justify-center rounded-[2px] bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
                 鬼 #{i + 1}
                 <Badge variant={g.strength >= 4 ? 'destructive' : 'secondary'} className="font-normal">
                   {GHOST_STRENGTH_LABELS[g.strength - 1]}
@@ -233,10 +233,10 @@ function LayersEditor({
       </div>
       <div className="space-y-2">
         {layers.map((l, i) => (
-          <div key={i} className="rounded-lg border bg-background/40 p-2.5">
+          <div key={i} className="rounded-[3px] border bg-background/40 p-2.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
               <div className="flex w-[74px] shrink-0 items-center gap-1.5 text-[13px] font-medium">
-                <span className="inline-flex size-5 items-center justify-center rounded-md bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
+                <span className="inline-flex size-5 items-center justify-center rounded-[2px] bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
                 {i === 0 ? '入口层' : i === layers.length - 1 ? '终点层' : `第 ${i + 1} 层`}
               </div>
               <div className="flex items-center gap-1.5">
@@ -269,7 +269,7 @@ function LayersEditor({
                   const val = l[key] ?? (key === 'wallColor' ? effective.wallColor : key === 'floorColor' ? effective.floorColor : effective.skyColor)
                   const own = !!l[key]
                   return (
-                    <div key={key} className="flex items-center justify-between gap-2 rounded-md border bg-card/60 px-2 py-1.5">
+                    <div key={key} className="flex items-center justify-between gap-2 rounded-[2px] border bg-card/60 px-2 py-1.5">
                       <span className="text-xs text-muted-foreground">{label}{own ? '' : ' · 继承'}</span>
                       <div className="flex items-center gap-1">
                         <input
@@ -356,12 +356,12 @@ function CustomEditor({
   return (
     <div className="w-full space-y-3 py-1">
       {inheritMode && (
-        <div className="flex items-center justify-between rounded-lg border border-dashed bg-background/30 px-2.5 py-2 text-xs">
+        <div className="flex items-center justify-between rounded-[3px] border border-dashed bg-background/30 px-2.5 py-2 text-xs">
           <span className="text-muted-foreground">
             {overridden ? '本世界的元素组合已单独设定。' : '当前沿用全局的元素组合。'}切换任意开关即覆盖全局。
           </span>
           {overridden && (
-            <Button variant="ghost" size="xs" onClick={onReset} className="h-11 sm:h-8"><RotateCcw /> 恢复继承</Button>
+            <Button variant="ghost" size="xs" onClick={onReset} className="h-11 lg:h-8"><RotateCcw /> 恢复继承</Button>
           )}
         </div>
       )}
@@ -375,13 +375,13 @@ function CustomEditor({
               disabled={disabled}
               onClick={() => set({ [t.key]: !active } as Partial<CustomFeatures>)}
               className={cn(
-                'flex items-start gap-2.5 rounded-lg border p-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+                'flex items-start gap-2.5 rounded-[3px] border p-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
                 active ? 'border-foreground/25 bg-accent/70' : 'bg-background/30 hover:bg-accent/35',
                 disabled && 'pointer-events-none opacity-50',
               )}
               aria-pressed={active}
             >
-              <span className={cn('mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border', active ? 'border-foreground/20 bg-background text-foreground' : 'bg-muted/60 text-muted-foreground')}>
+              <span className={cn('mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[2px] border', active ? 'border-foreground/20 bg-background text-foreground' : 'bg-muted/60 text-muted-foreground')}>
                 {t.icon}
               </span>
               <span className="min-w-0 flex-1">
@@ -397,7 +397,7 @@ function CustomEditor({
           )
         })}
       </div>
-      <div className="rounded-lg border bg-background/30 p-2.5">
+      <div className="rounded-[3px] border bg-background/30 p-2.5">
         <div className="mb-2 flex items-center gap-2 text-[13px] font-medium">
           <Layers3 className="size-4 text-muted-foreground" />
           垂直结构 <span className="text-[11px] font-normal text-muted-foreground">层数与六自由度互斥，也可都不启用</span>
@@ -452,7 +452,7 @@ function FieldRow({
       <button
         type="button"
         onClick={() => onChange(key, undefined)}
-        className="relative inline-flex h-8 items-center gap-1 rounded-md px-2 text-[11px] text-muted-foreground transition-colors before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] active:bg-accent"
+        className="relative inline-flex h-8 items-center gap-1 rounded-[2px] px-2 text-[11px] text-muted-foreground transition-colors before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] active:bg-accent"
         title="清除本世界的覆盖，重新沿用全局配置"
       >
         <RotateCcw className="size-3" /> 恢复继承
@@ -642,7 +642,7 @@ export function ConfigForm({
     <div className="space-y-2.5">
       {list.length > 1 && allowCollapse && (
         <div className="flex justify-end">
-          <Button variant="ghost" size="xs" onClick={toggleAll} className="h-11 text-muted-foreground sm:h-8">
+          <Button variant="ghost" size="xs" onClick={toggleAll} className="h-11 text-muted-foreground lg:h-8">
             <ChevronDown className={cn('size-3.5 transition-transform', allOpen && 'rotate-180')} />
             {allOpen ? '全部收起' : '全部展开'}
           </Button>
@@ -706,7 +706,7 @@ export function FogPreview({ cfg }: { cfg: MazeConfig }) {
   return (
     <div className="grid gap-2 sm:grid-cols-3">
       {items.map((it) => (
-        <div key={it.label} className="rounded-lg border bg-background/40 p-2.5">
+        <div key={it.label} className="rounded-[3px] border bg-background/40 p-2.5">
           <div className="text-[11px] text-muted-foreground">{it.label}</div>
           <div className="mt-0.5 text-sm font-semibold tabular">{it.value}</div>
           <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground/75">{it.hint}</div>

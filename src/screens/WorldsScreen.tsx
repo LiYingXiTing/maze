@@ -84,11 +84,11 @@ export function WorldsScreen() {
       actions={
         <>
           {/* 320 下标题会被这两个按钮挤掉：手机上只留图标，文字从 sm 起显示 */}
-          <Button variant="outline" size="icon-sm" className="size-11 sm:h-7 sm:w-auto sm:px-2" aria-label="导入世界" title="导入世界" onClick={() => { setImportError(''); setImportOpen(true) }}>
-            <Upload className="size-4 sm:size-3.5" /><span className="hidden sm:inline">导入</span>
+          <Button variant="outline" size="icon-sm" className="size-11 lg:h-7 sm:w-auto sm:px-2" aria-label="导入世界" title="导入世界" onClick={() => { setImportError(''); setImportOpen(true) }}>
+            <Upload className="size-4 lg:size-3.5" /><span className="hidden sm:inline">导入</span>
           </Button>
-          <Button size="icon-sm" className="size-11 sm:h-7 sm:w-auto sm:px-2" aria-label="新建世界" title="新建世界" onClick={() => push({ name: 'world-edit' })}>
-            <Plus className="size-4 sm:size-3.5" /><span className="hidden sm:inline">新建</span>
+          <Button size="icon-sm" className="size-11 lg:h-7 sm:w-auto sm:px-2" aria-label="新建世界" title="新建世界" onClick={() => push({ name: 'world-edit' })}>
+            <Plus className="size-4 lg:size-3.5" /><span className="hidden sm:inline">新建</span>
           </Button>
         </>
       }
@@ -120,7 +120,7 @@ export function WorldsScreen() {
                 <article
                   key={w.id}
                   className={cn(
-                    'press relative flex flex-col overflow-hidden rounded-xl border bg-card/70 transition-all duration-200 active:bg-card/80 sm:hover:border-foreground/20 sm:hover:shadow-lg',
+                    'press relative flex flex-col overflow-hidden rounded-[3px] border bg-card/70 transition-all duration-200 active:bg-card/80 sm:hover:border-foreground/20 sm:hover:shadow-lg',
                     isCurrent && 'border-[#f2a65a]/35 shadow-[0_0_0_1px_rgba(242,166,90,0.08),0_18px_50px_-30px_rgba(242,166,90,0.35)]',
                   )}
                 >
@@ -183,7 +183,7 @@ export function WorldsScreen() {
 
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
                       {stats.slice(0, 4).map((s) => (
-                        <span key={s.label} className="rounded-md border border-border/70 bg-background/30 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        <span key={s.label} className="rounded-[2px] border border-border/70 bg-background/30 px-1.5 py-0.5 text-[11px] text-muted-foreground">
                           {s.label} <span className="text-foreground/80">{s.value}</span>
                         </span>
                       ))}
@@ -205,7 +205,7 @@ export function WorldsScreen() {
 
                     <div className="mt-auto pt-3">
                       <Button
-                        className="press h-11 w-full text-[13.5px] sm:h-7 sm:text-[13px]"
+                        className="press h-11 w-full text-[13.5px] lg:h-7 sm:text-[13px]"
                         variant="default"
                         onClick={() => { if (!isCurrent) setCurrentWorldId(w.id); push({ name: 'play' }) }}
                       >
@@ -221,9 +221,9 @@ export function WorldsScreen() {
             <button
               type="button"
               onClick={() => push({ name: 'world-edit' })}
-              className="group press flex min-h-[72px] items-center justify-center gap-3 rounded-xl border border-dashed p-4 transition-colors hover:border-foreground/25 hover:bg-accent/25 sm:min-h-[280px] sm:flex-col sm:p-6 sm:text-center"
+              className="group press flex min-h-[72px] items-center justify-center gap-3 rounded-[3px] border border-dashed p-4 transition-colors hover:border-foreground/25 hover:bg-accent/25 sm:min-h-[280px] sm:flex-col sm:p-6 sm:text-center"
             >
-              <span className="inline-flex size-11 items-center justify-center rounded-xl border bg-muted/40 text-muted-foreground transition-colors group-hover:bg-background group-hover:text-foreground">
+              <span className="inline-flex size-11 items-center justify-center rounded-[3px] border bg-muted/40 text-muted-foreground transition-colors group-hover:bg-background group-hover:text-foreground">
                 <Plus className="size-5" />
               </span>
               <span>
@@ -234,7 +234,7 @@ export function WorldsScreen() {
           </div>
         </>
       )}
-      <div className="mt-5 flex flex-col gap-2 rounded-xl border bg-card/50 p-3.5 text-[12px] leading-relaxed text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-5 flex flex-col gap-2 rounded-[3px] border bg-card/50 p-3.5 text-[12px] leading-relaxed text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-2.5">
           <Layers className="mt-0.5 size-4 shrink-0 text-foreground/60" />
           <span>
@@ -242,7 +242,7 @@ export function WorldsScreen() {
             没显式覆盖的字段沿用全局配置；导出会把继承项展开成固定值。
           </span>
         </div>
-        <Button variant="ghost" className="press h-11 shrink-0 justify-start px-2 text-muted-foreground sm:h-7 sm:justify-center" onClick={() => push({ name: 'settings', tab: 'config' })}>
+        <Button variant="ghost" className="press h-11 shrink-0 justify-start px-2 text-muted-foreground lg:h-7 sm:justify-center" onClick={() => push({ name: 'settings', tab: 'config' })}>
           管理全局配置
         </Button>
       </div>
@@ -263,7 +263,7 @@ export function WorldsScreen() {
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed px-3 py-4 text-[12px] text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-accent/30 hover:text-foreground"
+            className="flex w-full items-center justify-center gap-2 rounded-[3px] border border-dashed px-3 py-4 text-[12px] text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-accent/30 hover:text-foreground"
           >
             <FileJson className="size-4" />选择一个世界文件（maze-world-*.json）
           </button>
@@ -274,7 +274,7 @@ export function WorldsScreen() {
             className="scrollbar-thin h-44 resize-none font-mono text-[11px] leading-relaxed"
             spellCheck={false}
           />
-          {importError && <div className="rounded-md border border-red-400/25 bg-red-400/[0.06] px-2.5 py-2 text-[12px] text-red-300">{importError}</div>}
+          {importError && <div className="rounded-[2px] border border-red-400/25 bg-red-400/[0.06] px-2.5 py-2 text-[12px] text-red-300">{importError}</div>}
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={() => setImportOpen(false)}>取消</Button>
