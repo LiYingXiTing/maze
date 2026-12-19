@@ -45,10 +45,10 @@ node server/index.js              # 启动局域网联机服务端（默认 8787
 
 | 位置 | 职责 |
 | --- | --- |
-| `src/lib/balance.ts` | **平衡度评审表**：六角度定义与权重、49 个字段的归属 / 评分 / 判定理由、`scoreBalance`、`isRankedKey`、`RANKED_KEYS`、`LOCAL_KEYS`。 |
+| `src/lib/balance.ts` | **平衡度评审表**：六角度定义与权重、51 个字段的归属 / 评分 / 判定理由、`scoreBalance`、`isRankedKey`、`RANKED_KEYS`、`LOCAL_KEYS`。 |
 | `src/lib/config.ts` | 默认配置、旧版迁移、字段校验与区块定义、`combineConfig`、`rankedConfigOf`、`localPlayerFieldsOf`、`applyRankedPlayerSettings`、`fingerprintConfig`（v4）、旧指纹 v2/v3（仅迁移用）、计分与环境系数、玩法元数据。 |
 | `src/lib/storage.ts` | `maze-worlds:v2:*` 读写、v1 迁移、历史对局指纹迁移（v2/v3 → v4）、示例世界、世界导入导出。 |
-| `src/lib/engine.ts` | Three.js 引擎：迷宫构建、碰撞移动、迷雾、疾跑、小地图、传送、插件、联机同步；`applyLiveConfig` 只应用 `LOCAL_KEYS`。 |
+| `src/lib/engine.ts` | Three.js 引擎：迷宫构建、碰撞移动、迷雾、疾跑、小地图、传送、插件、联机同步；`applyLiveConfig` 只应用 `LOCAL_KEYS`；画面多点触控（单指环顾 / 双指捏合调 FOV）。 |
 | `src/lib/types.ts` | `WorldConfig / VisualConfig / ControlConfig / InterfaceConfig / PlayerSettings / MazeConfig`、`GameRun`、`GameStartPayload` 等类型。 |
 | `src/lib/net.tsx` | WebSocket 联机客户端、房间与开局负载（`config: finalizeConfig(raw.config)`）。 |
 | `src/components/ConfigForm.tsx` | 配置表单、字段平衡标签（`BalanceTag`）、`lockRanked` 局内锁定、算法参数 / 迷雾 / 逐层 / 自定义编辑器。 |

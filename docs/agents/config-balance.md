@@ -25,10 +25,10 @@
 
 | 位置 | 作用 |
 | --- | --- |
-| `src/lib/balance.ts` | **单一事实来源**：`BALANCE_ANGLES`（角度、权重、锚点）、`FIELD_BALANCE`（49 个字段的归属 + 六角度等级 + 判定理由）、`BALANCE_THRESHOLD`、`BALANCE_MATERIAL_LEVEL`、`scoreBalance`、`balanceVerdictOf`、`isRankedKey`、`RANKED_KEYS`、`LOCAL_KEYS`。TypeScript 用 `Record<keyof MazeConfig, FieldBalance>` 强制字段无遗漏。 |
+| `src/lib/balance.ts` | **单一事实来源**：`BALANCE_ANGLES`（角度、权重、锚点）、`FIELD_BALANCE`（51 个字段的归属 + 六角度等级 + 判定理由）、`BALANCE_THRESHOLD`、`BALANCE_MATERIAL_LEVEL`、`scoreBalance`、`balanceVerdictOf`、`isRankedKey`、`RANKED_KEYS`、`LOCAL_KEYS`。TypeScript 用 `Record<keyof MazeConfig, FieldBalance>` 强制字段无遗漏。 |
 | `src/lib/config.ts` | `rankedConfigOf(cfg)` 按 `RANKED_KEYS` 投影指纹字段（`layers` 只取逐层宽高，自动参差归一为 `null`）；`fingerprintConfig` v4 只对投影结果 + 玩法 + 模式 + 插件做哈希；`localPlayerFieldsOf` 投影非平衡玩家项；`applyRankedPlayerSettings` 用于联机统一房主下发的平衡项。 |
-| `src/lib/engine.ts` | `applyLiveConfig` 只应用 `LOCAL_KEYS`（与灵敏度），忽略世界配置与影响平衡的玩家配置，保证局内无法通过改配置绕过指纹。 |
-| `src/screens/GameScreen.tsx` | 开局时从负载固定影响平衡的玩家配置（联机用 `applyRankedPlayerSettings` 采用房主值）；`updateLiveField` 拒绝修改 `isRankedKey` 的字段；游戏内「画面与控制」面板传 `lockRanked` 禁用平衡项。 |
+| `src/lib/engine.ts` | `applyLiveConfig` 只应用 `LOCAL_KEYS`（与灵敏度），忽略世界配置与影响平衡的玩家配置，保证局内无法通过改配置绕过指纹。画面触控按 `touchPointers` 维护多指：单指环顾；双指且 `pinchFovEnabled` 时按两指间距比例在 55°–115° 调解 FOV 并通过 `onFovChange` 写回玩家视觉配置（不计指纹）；关闭该开关时多指仍由首指环顾。 |
+| `src/screens/GameScreen.tsx` | 开局时从负载固定影响平衡的玩家配置（联机用 `applyRankedPlayerSettings` 采用房主值）；`updateLiveField` 拒绝修改 `isRankedKey` 的字段；游戏内「画面与控制」面板传 `lockRanked` 禁用平衡项。`pressProps` 让对局按钮在 pointerdown 触发，支持一根手指移动 / 环顾时另一根手指点暂停、标记、疾跑、小地图等；准心为 `crosshairEnabled` 的本机 HUD 叠加层。 |
 | `src/components/ConfigForm.tsx` | 每个字段展示平衡标签（不计指纹项标「不计指纹」，局内锁定项标「已锁定」，悬浮/标题含得分与理由）；分区摘要显示「N 项影响平衡 · M 项不计指纹」。 |
 | `src/lib/storage.ts` | `migrateRunRecord` 识别旧版指纹 v2（整份配置）与 v3（仅世界配置）并改写为 v4，保证历史最佳与记录分组可延续；指纹算法结构变化时必须升版本并补迁移分支。 |
 | `scripts/balance-check.mjs` | 校验本文 §5 总表与 `FIELD_BALANCE` 完全一致（`npm run check:balance`）。 |
@@ -92,7 +92,7 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 
 ## 4. 判定结果的含义
 
-| | 计入指纹（`RANKED_KEYS`，当前 40 项） | 不计指纹（`LOCAL_KEYS`，当前 9 项） |
+| | 计入指纹（`RANKED_KEYS`，当前 40 项） | 不计指纹（`LOCAL_KEYS`，当前 11 项） |
 | --- | --- | --- |
 | 进入指纹 v4 | 是（与玩法、对局模式、插件一起） | 否 |
 | 修改后是否换赛道 | 是，产生新指纹与新最佳成绩组 | 否，同一赛道 |
@@ -139,6 +139,7 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 | `infiniteNextCount` | 世界 | 2 | 2 | 0 | 0 | 0 | 0 | 33 | 计入 | 决定无限世界后续扩建段数：改变世界总长度、结算时机与营造奖励上限。 |
 | `custom` | 世界 | 2 | 3 | 0 | 0 | 0 | 0 | 42 | 计入 | 自定义玩法启用哪些元素组合，直接改写迷宫内容与对局规则。 |
 | `fov` | 视觉 | 0 | 0 | 1 | 0 | 0 | 3 | 0 | 不计 | 更宽视野只带来边际的边缘信息，本质是视野舒适度与防晕适配。 |
+| `pinchFovEnabled` | 视觉 | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 不计 | 只是给本就可随时调整的 FOV 提供双指捏合手势，仍限制在 55°–115° 同一范围内，不额外扩展视野或机动，属操作便利与适配。 |
 | `viewBob` | 视觉 | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 不计 | 视角摇晃纯粹影响观感与晕动症，不提供任何游戏优势。 |
 | `wallColor` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 墙色主要满足对比度与视觉偏好，不改变迷宫与信息量。 |
 | `skyColor` | 视觉 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 不计 | 天空色只影响氛围观感。 |
@@ -146,6 +147,7 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 | `sensitivity` | 控制 | 0 | 0 | 0 | 1 | 0 | 3 | 0 | 不计 | 视角灵敏度是输入设备与手感的适配，不改变移动能力与迷宫规则。 |
 | `sprintMultiplier` | 控制 | 0 | 1 | 0 | 3 | 0 | 0 | 28 | 计入 | 疾跑速度倍率直接提高移动速度（并计入环境系数与基准步数折算），同迷宫下明显更快。 |
 | `sprintControl` | 控制 | 0 | 0 | 0 | 2 | 0 | 1 | 8 | 计入 | 相同倍率下，摇杆渐进/离体的触发方式改变腾挪与按键成本，实质影响机动表现。 |
+| `crosshairEnabled` | 界面 | 0 | 0 | 1 | 1 | 0 | 2 | 3 | 不计 | 准心只标出屏幕中心的视线方向，便于对准墙面标记与六自由度飞行，属于瞄准参照；不揭示地图或实体，不改变规则与移动能力。 |
 | `minimapEnabled` | 界面 | 0 | 0 | 3 | 0 | 0 | 0 | 20 | 计入 | 小地图是核心导航信息源，关闭它等于放弃地图辅助。 |
 | `minimapMode` | 界面 | 0 | 0 | 3 | 0 | 0 | 0 | 20 | 计入 | 全局式直接展示整张地图，相对罗盘式是决定性的信息优势。 |
 | `minimapRadius` | 界面 | 0 | 0 | 2 | 0 | 0 | 0 | 13 | 计入 | 罗盘半径决定身边可见的地图范围，实质改变侦察信息。 |
@@ -174,6 +176,8 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 | `fogMistOpacity` / `fogPulse` / `fogTint` | 信息 1 / 1 / 0 → 7 / 7 / 0 | 不计指纹 | 虽然是「世界配置」，但只影响雾团浓度、闪烁与染色的观感，<20 分且无一票角度，故不进指纹、世界内仍保存。 |
 | `layers` | 结构 3 → 25 | 计入指纹 | 逐层宽高参与每层迷宫生成；层内配色只影响观感，指纹投影时被剥离（自动参差的尺寸归一为 `null`）。 |
 | `minimapShowPlayers` | 信息 2 → 13 | 计入指纹 | 仅联机有效，但评估按该字段的完整能力计分；信息 2 级一票晋级。 |
+| `crosshairEnabled` | 信息 1、机动 1、适配 2 → 3 | 不计指纹 | 准心只是屏幕中心的视线参照，帮助对准墙面与飞行方向，不揭示地图 / 实体，不改变规则与移动能力；属本机 HUD 显示项。（分类是「界面」，但不因分类计入） |
+| `pinchFovEnabled` | 适配 3 → 0 | 不计指纹 | 只是把本就可随时调整的 FOV 做成双指手势，仍限制在 55°–115°，不新增信息或机动优势；属操作适配。 |
 
 ## 7. 常见误区
 
