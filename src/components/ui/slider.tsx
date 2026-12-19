@@ -21,7 +21,7 @@ export function Slider({ value, onValueChange, min = 0, max = 100, step = 1, cla
       disabled={disabled}
       onChange={(e) => onValueChange(Number(e.target.value))}
       style={{ ['--pct' as string]: `${Math.max(0, Math.min(100, pct))}%` }}
-      className={cn('nova-slider', className)}
+      className={cn('range', className)}
       {...props}
     />
   )

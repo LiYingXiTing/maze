@@ -4,15 +4,17 @@ import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 
-function useIsMobile() {
-  const [mobile, setMobile] = React.useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches)
+/** 横屏手机：弹层从右侧滑出，比底部抽屉更省纵向空间 */
+function useLandscape() {
+  const q = '(orientation: landscape) and (max-height: 560px)'
+  const [v, setV] = React.useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
   React.useEffect(() => {
-    const mq = window.matchMedia('(max-width: 640px)')
-    const on = () => setMobile(mq.matches)
+    const mq = window.matchMedia(q)
+    const on = () => setV(mq.matches)
     mq.addEventListener('change', on)
     return () => mq.removeEventListener('change', on)
   }, [])
-  return mobile
+  return v
 }
 
 function useModalLifecycle(open: boolean, onClose: () => void) {
@@ -50,12 +52,13 @@ export function Dialog({
   if (!open) return null
   return createPortal(
     <div className="fixed inset-0 z-[100]">
-      <div className="nova-overlay absolute inset-0 bg-black/65 backdrop-blur-[3px]" onClick={onClose} />
+      <div className="overlay-backdrop absolute inset-0 bg-[#050609]/80 backdrop-blur-[2px]" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         className={cn(
-          'nova-dialog flex max-h-[min(88vh,880px)] w-[calc(100vw-1.5rem)] max-w-lg flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-2xl',
+          'overlay-card fixed top-1/2 left-1/2 flex max-h-[min(90dvh,900px)] w-[calc(100vw-1.25rem)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',
+          'rounded-[4px] border border-border bg-popover text-popover-foreground shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]',
           className,
         )}
       >
@@ -63,7 +66,7 @@ export function Dialog({
           <button
             onClick={onClose}
             aria-label="关闭"
-            className="absolute top-3 right-3 z-10 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground opacity-80 transition-colors hover:bg-accent hover:text-foreground hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="press absolute top-2.5 right-2.5 z-10 inline-flex size-9 items-center justify-center rounded-[3px] text-muted-foreground active:bg-accent"
           >
             <X className="size-4" />
           </button>
@@ -76,19 +79,24 @@ export function Dialog({
 }
 
 export function DialogHeader({ className, children, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('flex flex-col gap-1.5 px-4 pt-4 pb-2 pr-10 sm:px-5 sm:pt-5', className)} {...props}>{children}</div>
+  return <div className={cn('flex flex-col gap-1.5 px-4 pt-4 pr-12 pb-2', className)} {...props}>{children}</div>
 }
 export function DialogTitle({ className, ...props }: React.ComponentProps<'h2'>) {
-  return <h2 className={cn('text-base font-semibold tracking-tight', className)} {...props} />
+  return <h2 className={cn('text-[17px] font-semibold', className)} {...props} />
 }
 export function DialogDescription({ className, ...props }: React.ComponentProps<'p'>) {
-  return <p className={cn('text-sm leading-relaxed text-muted-foreground', className)} {...props} />
+  return <p className={cn('text-[13px] leading-relaxed text-muted-foreground', className)} {...props} />
 }
 export function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('scrollbar-thin min-h-0 flex-1 overflow-y-auto px-4 py-2 sm:px-5', className)} {...props} />
+  return <div className={cn('scrollbar-none min-h-0 flex-1 overflow-y-auto px-4 py-2', className)} {...props} />
 }
 export function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('flex flex-col-reverse gap-2 border-t bg-muted/35 px-4 py-3 sm:flex-row sm:justify-end sm:px-5', className)} {...props} />
+  return (
+    <div
+      className={cn('flex flex-col-reverse gap-2 border-t border-border px-4 py-3 sm:flex-row sm:justify-end', className)}
+      {...props}
+    />
+  )
 }
 
 export function Sheet({
@@ -109,35 +117,35 @@ export function Sheet({
   description?: React.ReactNode
 }) {
   useModalLifecycle(open, onClose)
-  const isMobile = useIsMobile()
+  const landscape = useLandscape()
   if (!open) return null
-  const resolved = side === 'auto' ? (isMobile ? 'bottom' : 'right') : side
+  const resolved = side === 'auto' ? (landscape ? 'right' : 'bottom') : side
   return createPortal(
     <div className="fixed inset-0 z-[100]">
-      <div className="nova-overlay absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="overlay-backdrop absolute inset-0 bg-[#050609]/78 backdrop-blur-[2px]" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         className={cn(
-          'fixed flex flex-col overflow-hidden border bg-popover text-popover-foreground shadow-2xl',
-          resolved === 'right' && 'nova-sheet-right top-0 right-0 bottom-0 w-[min(460px,100vw)] border-y-0 border-r-0 sm:rounded-l-xl',
-          resolved === 'left' && 'nova-sheet-right top-0 left-0 bottom-0 w-[min(460px,100vw)] border-y-0 border-l-0 sm:rounded-r-xl',
-          resolved === 'bottom' && 'nova-sheet-bottom right-0 bottom-0 left-0 max-h-[90dvh] rounded-t-xl border-x-0 border-b-0',
+          'fixed flex flex-col overflow-hidden border-border bg-popover text-popover-foreground',
+          resolved === 'right' && 'overlay-sheet-right top-0 right-0 bottom-0 w-[min(440px,100vw)] border-l',
+          resolved === 'left' && 'overlay-sheet-right top-0 left-0 bottom-0 w-[min(440px,100vw)] border-r',
+          resolved === 'bottom' && 'overlay-sheet-up right-0 bottom-0 left-0 max-h-[88dvh] rounded-t-[6px] border-t',
           className,
         )}
       >
         {(title || description) && (
-          <div className="flex items-start justify-between gap-3 border-b px-4 py-3.5 pr-12">
+          <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3 pr-12">
             <div className="min-w-0">
-              {title && <div className="truncate text-base font-semibold tracking-tight">{title}</div>}
-              {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
+              {title && <div className="truncate text-[15px] font-semibold">{title}</div>}
+              {description && <div className="mt-0.5 text-[12px] text-muted-foreground">{description}</div>}
             </div>
           </div>
         )}
         <button
           onClick={onClose}
           aria-label="关闭"
-          className="absolute top-3.5 right-3 inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="press absolute top-2.5 right-2 inline-flex size-9 items-center justify-center rounded-[3px] text-muted-foreground active:bg-accent"
         >
           <X className="size-4" />
         </button>
@@ -166,17 +174,14 @@ export function ConfirmDialog({
   destructive?: boolean
 }) {
   return (
-    <Dialog open={open} onClose={onClose} className="max-w-sm">
+    <Dialog open={open} onClose={onClose} className="max-w-[380px]">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
-      <DialogFooter className="mt-3">
+      <DialogFooter className="mt-1 border-t-0 bg-transparent">
         <Button variant="outline" onClick={onClose}>取消</Button>
-        <Button
-          variant={destructive ? 'destructive' : 'default'}
-          onClick={() => { onConfirm(); onClose() }}
-        >
+        <Button variant={destructive ? 'destructive' : 'default'} onClick={() => { onConfirm(); onClose() }}>
           {confirmText}
         </Button>
       </DialogFooter>

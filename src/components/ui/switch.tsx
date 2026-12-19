@@ -2,8 +2,8 @@ import * as React from 'react'
 import { cn } from '@/lib/utils'
 
 /**
- * 开关：按钮本体就是 44×44 命中区，视觉轨道 40×24 画在里面。
- * 移动端不需要去点那颗小圆点，点整块就该生效。
+ * 开关：命中区就是 44 见方的整块，视觉是一条 36×20 的轨道画在中间。
+ * 手机上不需要瞄准那颗小点。
  */
 export function Switch({ className, checked, onCheckedChange, disabled, id, ...props }: Omit<React.ComponentProps<'button'>, 'onChange'> & { checked: boolean; onCheckedChange: (v: boolean) => void; id?: string }) {
   return (
@@ -16,8 +16,8 @@ export function Switch({ className, checked, onCheckedChange, disabled, id, ...p
       data-state={checked ? 'checked' : 'unchecked'}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'peer press relative inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none',
-        'focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
+        'press relative inline-flex size-11 shrink-0 items-center justify-center rounded-[3px] outline-none',
+        'disabled:cursor-not-allowed disabled:opacity-40',
         className,
       )}
       {...props}
@@ -25,15 +25,15 @@ export function Switch({ className, checked, onCheckedChange, disabled, id, ...p
       <span
         aria-hidden
         className={cn(
-          'pointer-events-none flex h-6 w-10 items-center rounded-full border border-transparent transition-colors',
-          checked ? 'bg-primary' : 'bg-input dark:bg-input/80',
+          'pointer-events-none flex h-5 w-9 items-center rounded-full border transition-colors',
+          checked ? 'border-transparent bg-primary' : 'border-border bg-[#0a0c10]',
         )}
       >
         <span
           data-state={checked ? 'checked' : 'unchecked'}
           className={cn(
-            'block size-5 rounded-full bg-background shadow-sm ring-0 transition-transform dark:bg-foreground',
-            checked ? 'translate-x-[18px]' : 'translate-x-0.5',
+            'block size-4 rounded-full transition-transform',
+            checked ? 'translate-x-[18px] bg-primary-foreground' : 'translate-x-[2px] bg-[#6b7079]',
           )}
         />
       </span>

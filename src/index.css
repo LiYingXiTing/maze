@@ -1,85 +1,13 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:is(.dark *));
-
-:root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-}
-
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.185 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.249 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.235 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-}
+/* 布局断点：wide = 横屏（手机横屏优先的目标形态），tall = 竖屏 */
+@custom-variant wide (@media (orientation: landscape) and (min-height: 320px) and (max-height: 560px));
+@custom-variant tall (@media (orientation: portrait));
 
 @theme inline {
-  --font-sans: "Geist Variable", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist Variable", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -99,77 +27,132 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+}
+
+/*
+  石廊设计系统 —— 与 shadcn/nova 无关的一套自建设计语言：
+  · 底色是夜色石头，正文是暖白，唯一强调色取自墙体的灯火（amber 0.75）
+  · 形状统一 3px 方角，靠 1px 发丝线而不是阴影分层
+  · 信息层级靠字距、字重、留白与发丝线，不靠卡片堆叠
+*/
+:root {
+  --background: #08090c;
+  --foreground: #ece6d9;
+  --card: #0c0e12;
+  --card-foreground: #ece6d9;
+  --popover: #121419;
+  --popover-foreground: #ece6d9;
+  --primary: #ece6d9;
+  --primary-foreground: #0a0b0e;
+  --secondary: #171a20;
+  --secondary-foreground: #ded8cb;
+  --muted: #12151a;
+  --muted-foreground: #8b8f97;
+  --accent: #1b1f26;
+  --accent-foreground: #f3ecdf;
+  --destructive: #e0685f;
+  --destructive-foreground: #0a0b0e;
+  --border: #22252c;
+  --input: #2a2e36;
+  --ring: #e9a257;
+
+  --radius: 3px;
+
+  /* 语义色：只有三个，够用 */
+  --ember: #e9a257;
+  --jade: #6cc9a8;
+  --ash: #8b8f97;
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
   html, body, #root {
     height: 100%;
   }
   html {
-    background: oklch(0.145 0 0);
+    background: var(--background);
+    color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
   }
   body {
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
     font-feature-settings: "cv11", "ss01";
     overflow: hidden;
     overscroll-behavior: none;
   }
   button, [role="button"] {
     cursor: pointer;
+    touch-action: manipulation;
   }
   button:disabled {
     cursor: not-allowed;
   }
+  h1, h2, h3 {
+    letter-spacing: 0;
+    font-weight: 600;
+    line-height: 1.15;
+  }
   ::selection {
-    background: color-mix(in oklch, var(--foreground) 22%, transparent);
+    background: color-mix(in srgb, var(--ember) 30%, transparent);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--ring) 70%, transparent);
+    outline-offset: 2px;
   }
 }
 
 @layer utilities {
-  .scrollbar-none {
-    scrollbar-width: none;
-  }
+  .scrollbar-none { scrollbar-width: none; }
   .scrollbar-none::-webkit-scrollbar { display: none; }
-  .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklch, var(--foreground) 16%, transparent) transparent;
+
+  /* 微型全大写标签：整页的信息骨架由它承担 */
+  .cap {
+    font-size: 10px;
+    line-height: 1;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
   }
-  .text-balance { text-wrap: balance; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  .hairline-t { border-top: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent); }
+  .hairline-b { border-bottom: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent); }
+
+  /* 一块没有阴影的面：半透明墨色 + 发丝线 */
+  .panel {
+    background: color-mix(in srgb, var(--card) 78%, transparent);
+    border: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent);
+    backdrop-filter: blur(18px) saturate(1.1);
+    -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  }
   .glass {
-    background: color-mix(in oklch, var(--card) 72%, transparent);
-    backdrop-filter: blur(20px) saturate(1.25);
-    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+    background: color-mix(in srgb, #0a0c10 62%, transparent);
+    backdrop-filter: blur(16px) saturate(1.1);
+    -webkit-backdrop-filter: blur(16px) saturate(1.1);
   }
   .glass-strong {
-    background: color-mix(in oklch, var(--card) 88%, transparent);
-    backdrop-filter: blur(24px) saturate(1.3);
-    -webkit-backdrop-filter: blur(24px) saturate(1.3);
+    background: color-mix(in srgb, #0a0c10 82%, transparent);
+    backdrop-filter: blur(20px) saturate(1.15);
+    -webkit-backdrop-filter: blur(20px) saturate(1.15);
   }
+
   .safe-top { padding-top: env(safe-area-inset-top, 0px); }
   .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
   .no-select { user-select: none; -webkit-user-select: none; }
 
-  /* ---------- 触控命中区 ----------
-     视觉尺寸不动，命中区扩到 44px；只用于四周至少留 6px 间隔的独立按钮，
-     相邻按钮（分段控件、工具条）请直接加高元素本身。 */
+  /* 命中区外扩：视觉不变，手指够得着 */
   .tap { position: relative; }
   .tap::after {
     content: '';
@@ -179,64 +162,33 @@
     width: max(100%, 44px);
     height: max(100%, 44px);
     transform: translate(-50%, -50%);
-    border-radius: 14px;
   }
-  /* 按压反馈：移动端没有 hover，按下必须可见 */
-  .press { transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease, color 150ms ease; }
-  .press:active { transform: scale(0.96); }
+  /* 按下必须有反馈：手机上不存在 hover */
+  .press {
+    transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 160ms ease, border-color 160ms ease, color 160ms ease, opacity 160ms ease;
+  }
+  .press:active { transform: scale(0.985); }
 }
 
-/* ---------- motion ---------- */
-@keyframes maze-fade-up {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes maze-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@keyframes maze-screen-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.995); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes maze-pulse {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 1; }
-}
-@keyframes maze-shake {
-  0%, 100% { transform: translate(0,0); }
-  20% { transform: translate(-6px, 3px); }
-  40% { transform: translate(5px, -4px); }
-  60% { transform: translate(-4px, -3px); }
-  80% { transform: translate(3px, 4px); }
-}
-@keyframes maze-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-6px); }
-}
-.animate-screen-in { animation: maze-screen-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.animate-fade-up { animation: maze-fade-up 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.animate-fade-in { animation: maze-fade-in 0.25s ease both; }
-.animate-shake { animation: maze-shake 0.4s ease; }
-.animate-float { animation: maze-float 4s ease-in-out infinite; }
-@keyframes maze-glitch {
-  0% { opacity: 0.32; }
-  100% { opacity: 0; }
-}
-.animate-glitch { animation: maze-glitch 0.5s ease-out both; }
+/* ---------------- motion ---------------- */
+@keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes screen-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pulse-soft { 0%, 100% { opacity: 0.45 } 50% { opacity: 1 } }
+@keyframes shake { 0%,100% { transform: none } 20% { transform: translate(-6px,3px) } 40% { transform: translate(5px,-4px) } 60% { transform: translate(-4px,-3px) } 80% { transform: translate(3px,4px) } }
+@keyframes glitch { 0% { opacity: .3 } 100% { opacity: 0 } }
 
-/* ---------- game screen controls ---------- */
-.game-touch-only { display: block; }
-.game-desktop-only { display: none; }
-@media (min-width: 900px) and (pointer: fine) {
-  .game-touch-only { display: none; }
-  .game-desktop-only { display: flex; }
-}
-.maze-game canvas { touch-action: none; }
-.delay-1 { animation-delay: 60ms; }
-.delay-2 { animation-delay: 120ms; }
-.delay-3 { animation-delay: 180ms; }
-.delay-4 { animation-delay: 240ms; }
+.animate-screen-in { animation: screen-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-fade-up { animation: fade-up 0.35s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.animate-fade-in { animation: fade-in 0.22s ease both; }
+.animate-pulse-soft { animation: pulse-soft 1.6s ease-in-out infinite; }
+.animate-shake { animation: shake 0.4s ease; }
+.animate-glitch { animation: glitch 0.5s ease-out both; }
+.delay-1 { animation-delay: 50ms }
+.delay-2 { animation-delay: 100ms }
+.delay-3 { animation-delay: 150ms }
+.delay-4 { animation-delay: 200ms }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -245,63 +197,53 @@
   }
 }
 
-/* ---------- nova controls ---------- */
-.nova-slider {
+/* ---------------- game screen ---------------- */
+.game-touch-only { display: block; }
+.game-desktop-only { display: none; }
+@media (min-width: 1024px) and (pointer: fine) {
+  .game-touch-only { display: none; }
+  .game-desktop-only { display: flex; }
+}
+.maze-game canvas { touch-action: none; }
+
+/* ---------------- form controls ---------------- */
+.range {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
-  height: 44px;          /* 命中区按手指给，视觉轨道仍是 4px */
+  height: 44px;
   background: transparent;
   cursor: pointer;
   --pct: 50%;
 }
-.nova-slider::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 999px;
-  background: linear-gradient(to right, var(--primary) 0%, var(--primary) var(--pct), color-mix(in oklch, var(--foreground) 14%, transparent) var(--pct), color-mix(in oklch, var(--foreground) 14%, transparent) 100%);
+.range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(to right,
+    var(--ember) 0%, var(--ember) var(--pct),
+    #2f333b var(--pct), #2f333b 100%);
 }
-.nova-slider::-moz-range-track {
-  height: 4px;
-  border-radius: 999px;
-  background: color-mix(in oklch, var(--foreground) 14%, transparent);
-}
-.nova-slider::-moz-range-progress {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--primary);
-}
-.nova-slider::-webkit-slider-thumb {
+.range::-moz-range-track { height: 2px; background: #2f333b; }
+.range::-moz-range-progress { height: 2px; background: var(--ember); }
+.range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  margin-top: -7px;
-  height: 18px;
-  width: 18px;
+  margin-top: -9px;
+  height: 20px;
+  width: 20px;
   border-radius: 999px;
-  background: var(--primary);
-  border: 1px solid color-mix(in oklch, var(--primary) 70%, #000);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 0 0 0 transparent;
-  transition: box-shadow 0.15s ease, transform 0.12s ease;
+  background: #f3ecdf;
+  border: 1px solid #000;
+  box-shadow: 0 0 0 1px #f3ecdf, 0 2px 8px rgb(0 0 0 / 0.5);
+  transition: transform 0.12s ease;
 }
-.nova-slider:hover::-webkit-slider-thumb {
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 0 0 4px color-mix(in oklch, var(--ring) 30%, transparent);
+.range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.range::-moz-range-thumb {
+  height: 20px; width: 20px; border-radius: 999px;
+  background: #f3ecdf; border: 1px solid #000;
 }
-.nova-slider:active::-webkit-slider-thumb { transform: scale(1.08); }
-.nova-slider:focus-visible { outline: none; }
-.nova-slider:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 60%, transparent);
-}
-.nova-slider::-moz-range-thumb {
-  height: 18px; width: 18px; border-radius: 999px;
-  background: var(--primary); border: 1px solid color-mix(in oklch, var(--primary) 70%, #000);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
-}
-.nova-slider:disabled { opacity: 0.5; cursor: not-allowed; }
+.range:disabled { opacity: 0.45; cursor: not-allowed; }
 
-.nova-select {
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: none;
-}
+.select-native { appearance: none; -webkit-appearance: none; background-image: none; }
 
 .color-input {
   -webkit-appearance: none;
@@ -311,28 +253,25 @@
   background: transparent;
 }
 .color-input::-webkit-color-swatch-wrapper { padding: 0; }
-.color-input::-webkit-color-swatch { border: 1px solid color-mix(in oklch, var(--foreground) 18%, transparent); border-radius: 6px; }
-.color-input::-moz-color-swatch { border: 1px solid color-mix(in oklch, var(--foreground) 18%, transparent); border-radius: 6px; }
+.color-input::-webkit-color-swatch { border: 1px solid #3a3e46; border-radius: 3px; }
+.color-input::-moz-color-swatch { border: 1px solid #3a3e46; border-radius: 3px; }
 
-@keyframes nova-overlay-in { from { opacity: 0 } to { opacity: 1 } }
-@keyframes nova-dialog-in { from { opacity: 0; transform: translate(-50%, -48%) scale(0.965) } to { opacity: 1; transform: translate(-50%, -50%) scale(1) } }
-@keyframes nova-sheet-right-in { from { transform: translateX(100%) } to { transform: translateX(0) } }
-@keyframes nova-sheet-bottom-in { from { transform: translateY(100%) } to { transform: translateY(0) } }
-@keyframes nova-toast-in { from { opacity: 0; transform: translateY(10px) scale(0.97) } to { opacity: 1; transform: translateY(0) scale(1) } }
-.nova-overlay { animation: nova-overlay-in 0.18s ease both; }
-.nova-dialog { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); animation: nova-dialog-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.nova-sheet-right { animation: nova-sheet-right-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.nova-sheet-bottom { animation: nova-sheet-bottom-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.nova-toast { animation: nova-toast-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+/* ---------------- overlays ---------------- */
+@keyframes overlay-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes card-in { from { opacity: 0; transform: translate(-50%, -48%) } to { opacity: 1; transform: translate(-50%, -50%) } }
+@keyframes sheet-up { from { transform: translateY(100%) } to { transform: translateY(0) } }
+@keyframes sheet-right { from { transform: translateX(100%) } to { transform: translateX(0) } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
 
-.font-display {
-  font-family: var(--font-sans);
-  letter-spacing: -0.045em;
-}
-/* 中文展示标题：拉丁负字距会把汉字横向压扁，这里归零，靠字重与行高立气势 */
+.overlay-backdrop { animation: overlay-in 0.16s ease both; }
+.overlay-card { animation: card-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.overlay-sheet-up { animation: sheet-up 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.overlay-sheet-right { animation: sheet-right 0.26s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.overlay-toast { animation: toast-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* 中文展示标题：不压字距，靠字重与行高 */
 .font-display-cn {
   font-family: var(--font-sans);
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   font-weight: 600;
 }
-.tabular { font-variant-numeric: tabular-nums; }
