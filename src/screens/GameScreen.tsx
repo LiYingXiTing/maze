@@ -1,0 +1,1187 @@
+import * as React from 'react'
+import {
+  ArrowDown, ChevronUp, Compass, Eraser, Eye, Flag, Footprints, Gauge, Ghost, Heart, Home, Keyboard, Layers,
+  MapPin, MousePointer2, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, Sparkles, Star, Target,
+  Timer, Trophy, Users, X, Zap,
+} from 'lucide-react'
+import { useApp } from '@/lib/app-context'
+import { newSeed, useNet } from '@/lib/net'
+import { MODES, SESSIONS, featuresFor, fingerprintConfig } from '@/lib/config'
+import { pluginFingerprint } from '@/lib/plugins'
+import { clamp, cn, formatTime, uid } from '@/lib/utils'
+import {
+  MARK_SYMBOLS, MazeEngine,
+  type EngineAction, type EngineEvent, type EngineResult, type EngineSnapshot, type MapMark,
+} from '@/lib/engine'
+import type { GameRun, GameStartPayload, MazeConfig, RunStats, ScoreLine } from '@/lib/types'
+import { MODE_ICONS } from '@/components/icons'
+import { GameMinimap, minimapModeFor } from '@/components/GameMinimap'
+import { Button } from '@/components/ui/button'
+import { Kbd } from '@/components/ui/progress'
+import { Sheet, Dialog, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter } from '@/components/ui/overlay'
+import { useToast } from '@/components/ui/toast'
+
+type Features = ReturnType<typeof featuresFor>
+
+/* ------------------------------------------------------------------ */
+/*  entry                                                              */
+/* ------------------------------------------------------------------ */
+
+export function GameScreen({ payload }: { payload: GameStartPayload }) {
+  const [run, setRun] = React.useState({ payload, nonce: 0 })
+  const retry = React.useCallback(() => {
+    setRun((r) => ({ payload: { ...r.payload, seed: newSeed() }, nonce: r.nonce + 1 }))
+  }, [])
+  return <GameSession key={run.nonce} payload={run.payload} onRetry={retry} />
+}
+
+/* ------------------------------------------------------------------ */
+/*  session                                                            */
+/* ------------------------------------------------------------------ */
+
+function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry: () => void }) {
+  const app = useApp()
+  const net = useNet()
+  const toast = useToast()
+  const { addRun, pop, ui, runs: initialRuns } = app
+
+  const cfg = payload.config
+  const mode = payload.mode
+  const sessionMode = payload.sessionMode
+  const features = React.useMemo(() => featuresFor(mode, cfg), [mode, cfg])
+  const modeMeta = MODES[mode]
+  const sessionMeta = SESSIONS[sessionMode]
+  const ModeIcon = MODE_ICONS[mode]
+  const online = !!payload.roomCode
+
+  const fp = React.useMemo(
+    () => fingerprintConfig(mode, sessionMode, cfg, pluginFingerprint(payload.plugins)),
+    [mode, sessionMode, cfg, payload.plugins],
+  )
+
+  // 进入对局前的个人最佳（用于结算页的「新纪录」标记），只在挂载时读取一次
+  const prevBestRef = React.useRef<{ time: number | null; score: number | null } | null>(null)
+  if (prevBestRef.current === null) {
+    const mine = initialRuns.filter((r) => r.fingerprint === fp && r.status === 'finished')
+    const times = mine.map((r) => r.timeMs).filter((n) => Number.isFinite(n))
+    const scores = mine.filter((r) => typeof r.score === 'number').map((r) => r.score as number)
+    prevBestRef.current = {
+      time: times.length ? Math.min(...times) : null,
+      score: scores.length ? Math.max(...scores) : null,
+    }
+  }
+  const prevBest = prevBestRef.current
+
+  const canvasRef = React.useRef<HTMLCanvasElement>(null)
+  const engineRef = React.useRef<MazeEngine | null>(null)
+  const netRef = React.useRef(net)
+  netRef.current = net
+  const toastRef = React.useRef(toast)
+  toastRef.current = toast
+  const addRunRef = React.useRef(addRun)
+  addRunRef.current = addRun
+
+  const [snap, setSnap] = React.useState<EngineSnapshot | null>(null)
+  const [result, setResult] = React.useState<EngineResult | null>(null)
+  const [paused, setPaused] = React.useState(false)
+  const [helpOpen, setHelpOpen] = React.useState(false)
+  const [glitchTick, setGlitchTick] = React.useState(0)
+  const [markOpen, setMarkOpen] = React.useState(false)
+  const [wpOpen, setWpOpen] = React.useState(false)
+  const [telePick, setTelePick] = React.useState(false)
+  const [wpTargets, setWpTargets] = React.useState<{ current: MapMark; targets: MapMark[] } | null>(null)
+  const [symbol, setSymbol] = React.useState('A')
+  const [sprint, setSprint] = React.useState(false)
+  const [showIntro, setShowIntro] = React.useState(true)
+  const [fatalError, setFatalError] = React.useState<string | null>(null)
+  const savedRef = React.useRef(false)
+
+  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, finished: !!result })
+  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, finished: !!result }
+
+  /* ---------------------------- engine ---------------------------- */
+
+  function openWaypointPicker() {
+    const e = engineRef.current
+    if (!e) return
+    if (!cfg.waypointsEnabled || !cfg.waypointTeleportEnabled) {
+      toastRef.current('当前世界未开启路标传送', { tone: 'warning' })
+      return
+    }
+    const info = e.getWaypointTargets()
+    if (!info) {
+      toastRef.current('靠近一处路标，才能从那里传送到内容相同的其他路标', { tone: 'warning' })
+      return
+    }
+    if (info.targets.length === 0) {
+      toastRef.current(`附近没有其他内容为「${info.current.symbol}」的路标`, { tone: 'warning' })
+      return
+    }
+    setWpTargets(info)
+    setWpOpen(true)
+  }
+
+  React.useLayoutEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    let engine: MazeEngine
+    try {
+      engine = new MazeEngine({
+        canvas,
+        payload,
+        sensitivity: ui.sensitivity,
+        sendNetState: (s) => { netRef.current.sendState({ ...s }) },
+        callbacks: {
+          onState: (s) => setSnap(s),
+          onFinish: (r) => {
+            setResult(r)
+            if (payload.sessionMode === 'casual') return
+            if (savedRef.current) return
+            savedRef.current = true
+            const scored = payload.sessionMode === 'contest' && r.success
+            const run: GameRun = {
+              id: uid('run-'),
+              worldId: payload.worldId,
+              worldName: payload.worldName,
+              mode: payload.mode,
+              sessionMode: payload.sessionMode,
+              fingerprint: fp,
+              config: payload.config,
+              seed: payload.seed,
+              status: r.success ? 'finished' : 'failed',
+              reason: r.reason,
+              timeMs: Math.round(r.timeMs),
+              score: scored ? r.score : undefined,
+              breakdown: scored ? r.breakdown : undefined,
+              stats: r.stats,
+              playedAt: Date.now(),
+              players: payload.players,
+            }
+            addRunRef.current(run)
+          },
+          onEvent: (e: EngineEvent) => {
+            if (e.type === 'toast') {
+              const tone = e.tone === 'plugin' ? 'plugin' : e.tone ?? 'default'
+              toastRef.current(e.message, { tone })
+            } else if (e.type === 'net') {
+              netRef.current.sendEvent(e.payload)
+            } else if (e.type === 'glitch') {
+              setGlitchTick((n) => n + 1)
+            }
+          },
+          onAction: (a: EngineAction) => {
+            const cur = overlayStateRef.current
+            if (a === 'pause') {
+              if (cur.paused || cur.finished || cur.markOpen || cur.wpOpen || cur.telePick || cur.helpOpen) return
+              engineRef.current?.setPaused(true)
+              setPaused(true)
+            } else if (a === 'mark') {
+              if (cur.paused || cur.finished) return
+              if (!cfg.waypointsEnabled) {
+                toastRef.current('这个世界的路标已被关闭', { tone: 'warning' })
+                return
+              }
+              setMarkOpen(true)
+            } else if (a === 'waypointTeleport') {
+              if (cur.paused || cur.finished) return
+              openWaypointPicker()
+            } else if (a === 'teleFixed') {
+              if (!cur.finished) setTelePick(true)
+            }
+          },
+        },
+      })
+    } catch (err) {
+      setFatalError(err instanceof Error ? err.message : String(err))
+      return
+    }
+    engineRef.current = engine
+    // 开发模式下暴露引擎，便于自动化测试与调试（生产构建不包含）
+    const env = (import.meta as unknown as { env?: { DEV?: boolean } }).env
+    if (env?.DEV) (window as unknown as Record<string, unknown>).__mazeGame = engine
+    engine.start()
+    return () => {
+      engineRef.current = null
+      if (env?.DEV && (window as unknown as Record<string, unknown>).__mazeGame === engine) {
+        delete (window as unknown as Record<string, unknown>).__mazeGame
+      }
+      engine.dispose()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  React.useEffect(() => {
+    engineRef.current?.setSensitivity(ui.sensitivity)
+  }, [ui.sensitivity])
+
+  // 联机：同步远端玩家位置 / 远端事件
+  React.useEffect(() => {
+    const sync = () => {
+      const e = engineRef.current
+      if (!e) return
+      const list = netRef.current.getRemotes().map((r) => ({
+        id: r.id, name: r.name, x: r.x, z: r.z, y: r.y, layer: r.layer, stage: r.stage, yaw: r.yaw, quat: r.quat,
+      }))
+      e.setRemotePlayers(list)
+    }
+    const un1 = netRef.current.onRemoteState(() => sync())
+    const un2 = netRef.current.onRemoteEvent((msg) => {
+      const ev = msg.event || {}
+      const type = String(ev.type || '')
+      const e = engineRef.current
+      if (!e) return
+      if (type === 'bean' || type === 'item') {
+        if (ev.id) e.netRemoveEntity(String(ev.id))
+      } else if (type === 'finish') {
+        if (netRef.current.selfId && msg.id !== netRef.current.selfId) {
+          toastRef.current(`${msg.name ?? '另一位旅人'} 抵达了出口`, { tone: 'success' })
+        }
+      }
+    })
+    sync()
+    return () => { un1(); un2() }
+  }, [])
+
+  // 弹层打开时暂停模拟（不影响渲染）
+  const modalOpen = markOpen || wpOpen || telePick
+  React.useEffect(() => {
+    engineRef.current?.setModalPaused(modalOpen)
+  }, [modalOpen])
+
+  // 首次进入的提示 5 秒后淡出
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setShowIntro(false), 5200)
+    return () => window.clearTimeout(t)
+  }, [])
+  React.useEffect(() => {
+    if (snap && snap.timeMs > 400) setShowIntro(false)
+  }, [snap])
+
+  /* --------------------------- controls --------------------------- */
+
+  const pauseGame = () => {
+    if (overlayStateRef.current.finished) return
+    engineRef.current?.setPaused(true)
+    setPaused(true)
+  }
+  const resumeGame = () => {
+    engineRef.current?.setPaused(false)
+    setPaused(false)
+    setHelpOpen(false)
+  }
+  const exitGame = () => {
+    pop()
+  }
+  const toggleSprint = () => {
+    setSprint((v) => {
+      const next = !v
+      engineRef.current?.setSprintToggle(next)
+      return next
+    })
+  }
+
+  React.useEffect(() => {
+    if (!paused) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !helpOpen && !markOpen && !wpOpen && !telePick) {
+        e.preventDefault()
+        engineRef.current?.setPaused(false)
+        setPaused(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [paused, helpOpen, markOpen, wpOpen, telePick])
+
+  const handleMinimapPick = (x: number, z: number) => {
+    const e = engineRef.current
+    if (!e || paused || result) return
+    e.teleportTo(x, z, 'minimap')
+  }
+  const handleTeleFixedPick = (x: number, z: number) => {
+    const e = engineRef.current
+    if (!e) return
+    const ok = e.teleportTo(x, z, 'item')
+    if (ok) setTelePick(false)
+    else toast('无法传送到那里', { tone: 'warning' })
+  }
+  const rejectPick = (msg: string) => toast(msg, { tone: 'warning' })
+
+  /* ---------------------------- derived --------------------------- */
+
+  const timeMs = snap?.timeMs ?? 0
+  const progress = snap?.progress ?? 0
+  const miniEnabled = cfg.minimapEnabled && !!snap
+  const miniMode = minimapModeFor(snap, cfg, false)
+  const miniTeleportable = cfg.minimapEnabled && cfg.minimapTeleportEnabled
+  const sanityTone = !snap?.overlap
+    ? null
+    : snap.overlap.sanity < 30
+      ? { border: 'border-red-400/40', text: 'text-red-200', bar: 'bg-red-400' }
+      : snap.overlap.sanity < 60
+        ? { border: 'border-amber-300/35', text: 'text-amber-100', bar: 'bg-amber-300' }
+        : { border: 'border-violet-300/30', text: 'text-violet-100', bar: 'bg-violet-300' }
+
+  if (fatalError) {
+    return (
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#090a0d] p-6 text-white">
+        <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-white/[0.04] p-6 text-center">
+          <div className="mx-auto mb-4 grid size-12 place-items-center rounded-2xl bg-red-500/15 text-red-300">
+            <Eye className="size-6" />
+          </div>
+          <h2 className="text-lg font-semibold">无法进入这个世界</h2>
+          <p className="mt-2 text-sm leading-relaxed text-white/60">
+            3D 场景初始化失败：{fatalError}。请确认浏览器已启用 WebGL 与硬件加速，然后重试。
+          </p>
+          <Button className="mt-5 w-full" onClick={() => pop()}>返回准备页</Button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="maze-game fixed inset-0 z-30 overflow-hidden bg-black text-white select-none">
+      <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" aria-label="迷宫场景" />
+
+      {/* 氛围叠加层 */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_52%,rgba(0,0,0,0.5)_100%)]" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/55 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black/50 to-transparent" />
+      {glitchTick > 0 && <div key={glitchTick} className="animate-glitch pointer-events-none absolute inset-0 bg-white" />}
+
+      {/* ------------------------------ HUD ------------------------------ */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
+          {/* 主信息：世界 / 玩法 / 计时 / 得分 */}
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            <div className="glass-strong flex items-center gap-2.5 rounded-2xl border border-white/10 py-2 pr-3.5 pl-2.5 shadow-xl">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl" style={{ background: `${modeMeta.accent}24`, color: modeMeta.accent }}>
+                <ModeIcon className="size-[18px]" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex max-w-[150px] items-center gap-1 text-[11px] leading-none text-white/55">
+                  <span className="truncate">{payload.worldName}</span>
+                  <span className="shrink-0 text-white/25">·</span>
+                  <span className="shrink-0">{modeMeta.name}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  {sessionMeta.timed ? (
+                    <>
+                      <span className="font-mono text-[22px] leading-none font-semibold tracking-tight tabular-nums">{formatTime(timeMs)}</span>
+                      {snap && snap.timeMs <= 0 && (
+                        <span className="text-[10px] leading-none whitespace-nowrap text-white/45">迈出第一步后计时</span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-sm leading-none font-medium text-white/75">不计时 · 不记录</span>
+                  )}
+                </div>
+              </div>
+            </div>
+            {sessionMeta.scored && (
+              <div className="glass-strong flex items-center gap-2 rounded-2xl border border-amber-300/20 px-3 py-2 shadow-xl">
+                <Trophy className="size-4 shrink-0 text-amber-300" />
+                <div>
+                  <div className="text-[10px] leading-none text-white/45">得分</div>
+                  <div className="mt-0.5 font-mono text-base leading-none font-semibold text-amber-200 tabular-nums">{snap?.liveScore.total ?? 0}</div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 状态标签 */}
+          {snap && snap.started && (
+            <div className="flex max-w-full flex-wrap items-center gap-1.5">
+              <div className="glass flex items-center gap-2 rounded-full border border-white/10 py-1 pr-2 pl-2.5">
+                <Footprints className="size-3 shrink-0 text-white/45" />
+                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10 sm:w-28">
+                  <div
+                    className="h-full rounded-full transition-[width] duration-200 ease-out"
+                    style={{ width: `${Math.round(clamp(progress, 0, 1) * 100)}%`, background: modeMeta.accent }}
+                  />
+                </div>
+                <span className="w-8 text-right font-mono text-[10px] leading-none text-white/55 tabular-nums">{Math.round(clamp(progress, 0, 1) * 100)}%</span>
+              </div>
+              {snap.layerCount > 1 && (
+                <Chip icon={<Layers className="size-3" />} tone="sky">第 {snap.layerIndex + 1} / {snap.layerCount} 层</Chip>
+              )}
+              {snap.totalStages !== 1 && (
+                <Chip icon={<RefreshCw className="size-3" />} tone="violet">
+                  轮回 {snap.stage}{snap.totalStages > 0 ? ` / ${snap.totalStages}` : ' / ∞'}
+                </Chip>
+              )}
+              {(features.chasers || features.pacGhosts) && (
+                <Chip icon={<Heart className="size-3" />} tone={snap.stats.livesLeft <= 1 ? 'red' : 'rose'}>
+                  生命 {Math.max(0, snap.stats.livesLeft)}
+                </Chip>
+              )}
+              {features.chasers && snap.graceRemaining > 0 && (
+                <Chip icon={<Timer className="size-3" />} tone="amber" pulse>
+                  鬼将在 {Math.ceil(snap.graceRemaining)}s 后苏醒
+                </Chip>
+              )}
+              {snap.armor > 0 && <Chip icon={<Shield className="size-3" />} tone="emerald">护甲 ×{snap.armor}</Chip>}
+              {snap.pickaxes > 0 && <Chip icon={<Pickaxe className="size-3" />} tone="amber">镐子 ×{snap.pickaxes}</Chip>}
+              {snap.overlap && sanityTone && (
+                <span className={cn('glass flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] leading-none whitespace-nowrap shadow-lg', sanityTone.border, sanityTone.text)}>
+                  <Gauge className="size-3" />
+                  <span>相位 {'ABCDE'[snap.overlap.dominant] ?? 'A'} · 理智 {Math.round(snap.overlap.sanity)}</span>
+                  <span className="h-1.5 w-10 overflow-hidden rounded-full bg-white/10">
+                    <span className={cn('block h-full rounded-full transition-[width] duration-300', sanityTone.bar)} style={{ width: `${clamp(snap.overlap.sanity, 0, 100)}%` }} />
+                  </span>
+                </span>
+              )}
+              {online && (
+                <Chip icon={<Users className="size-3" />} tone="sky">同行 {Math.max(0, snap.remoteCount)} 人</Chip>
+              )}
+            </div>
+          )}
+
+          {/* 道具效果 */}
+          {snap && snap.effects.length > 0 && (
+            <div className="flex max-w-[94%] flex-wrap items-center gap-1.5 sm:max-w-md">
+              {snap.effects.map((e) => (
+                <div
+                  key={e.id}
+                  className="glass-strong flex items-center gap-1.5 rounded-full border py-1 pr-2.5 pl-1.5 text-[11px] leading-none shadow-lg"
+                  style={{ borderColor: `${e.color}55`, background: `${e.color}1a` }}
+                >
+                  <span className="grid size-5 place-items-center rounded-full text-[11px] font-bold" style={{ background: `${e.color}33`, color: e.color }}>{e.symbol}</span>
+                  <span className="text-white/85">{e.name}</span>
+                  <span className="font-mono text-[10px] text-white/50 tabular-nums">{e.remaining >= 900 ? '∞' : `${Math.ceil(e.remaining)}s`}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 右上：暂停 + 小地图 */}
+        <div className="flex shrink-0 flex-col items-end gap-2">
+          <div className="pointer-events-auto flex items-center gap-2">
+            {online && (
+              <div className="glass-strong hidden items-center gap-1.5 rounded-2xl border border-white/10 px-3 py-2 text-[11px] text-white/70 sm:flex">
+                <Users className="size-3.5 text-sky-300" />房间 {payload.roomCode} · {payload.players ?? 1} 人
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={pauseGame}
+              aria-label="暂停"
+              title="暂停 (Esc)"
+              className="glass-strong grid size-11 place-items-center rounded-2xl border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
+            >
+              <Pause className="size-5" />
+            </button>
+          </div>
+          {miniEnabled && snap && (
+            <div className="pointer-events-auto relative">
+              <div
+                className={cn(
+                  'relative overflow-hidden border border-white/15 bg-black/40 shadow-2xl backdrop-blur-md',
+                  miniMode === 'compass' ? 'size-28 rounded-full sm:size-36 lg:size-40' : 'size-32 rounded-2xl sm:size-40 lg:size-44',
+                )}
+              >
+                <GameMinimap
+                  snap={snap}
+                  cfg={cfg}
+                  onPick={miniTeleportable && !paused && !result && !modalOpen ? handleMinimapPick : undefined}
+                  onReject={rejectPick}
+                  className="size-full"
+                />
+              </div>
+              <div
+                className={cn(
+                  'glass pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full border border-white/10 px-2 py-0.5 text-[9px] leading-3 tracking-wide whitespace-nowrap text-white/60',
+                  miniMode === 'compass' ? '-bottom-2' : 'bottom-1.5',
+                )}
+              >
+                {miniMode === 'compass'
+                  ? `罗盘 R${Math.round(cfg.minimapRadius)}${cfg.minimapMode === 'global' ? ' · 地图过大' : ''}`
+                  : cfg.minimapExploredOnly ? '全局 · 仅已探索' : '全局'}
+              </div>
+              {miniTeleportable && !result && (
+                <span className="pointer-events-none absolute -top-1.5 -left-1.5 grid size-5 place-items-center rounded-full border border-black/30 bg-amber-300 text-black shadow">
+                  <MapPin className="size-3" />
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 开场提示 */}
+      {showIntro && snap && !paused && !result && (
+        <div className="pointer-events-none absolute top-1/2 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2">
+          <div className="animate-fade-up flex items-center gap-2 rounded-full border border-white/10 bg-black/45 px-4 py-2 text-xs text-white/75 shadow-xl backdrop-blur-md">
+            {features.sixDof ? <RotateCw className="size-3.5 text-white/50" /> : <Compass className="size-3.5 text-white/50" />}
+            <span>拖动画面环顾四周 · {cfg.sprintMultiplier > 1 ? 'Shift / 疾跑键加速 · ' : ''}{sessionMeta.timed ? '迈出第一步后开始计时' : '慢慢走，不赶时间'}</span>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------------------- 触屏摇杆 ---------------------------- */}
+      <div className="game-touch-only pointer-events-none absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-4 z-10">
+        <VirtualJoystick
+          key={paused || result ? 'rest' : 'run'}
+          onChange={(x, y) => engineRef.current?.setVirtualMove(x, y)}
+          onRelease={() => engineRef.current?.setVirtualMove(0, 0)}
+        />
+      </div>
+
+      {/* ---------------------------- 桌面提示 ---------------------------- */}
+      <div className="game-desktop-only pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 items-center gap-2 rounded-full border border-white/10 bg-black/35 px-3.5 py-1.5 text-[11px] whitespace-nowrap text-white/55 backdrop-blur-md">
+        <Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd><span className="text-white/35">移动</span>
+        <span className="text-white/15">·</span>
+        <MousePointer2 className="size-3" /><span>拖动 / 点击锁定视角</span>
+        <span className="text-white/15">·</span>
+        <Kbd>Shift</Kbd><span className="text-white/35">疾跑</span>
+        {features.overlap && (<><span className="text-white/15">·</span><Kbd>R</Kbd><span className="text-white/35">共鸣</span></>)}
+        <span className="text-white/15">·</span>
+        <Kbd>Esc</Kbd><span className="text-white/35">暂停</span>
+      </div>
+
+      {/* ---------------------------- 操作按钮 ---------------------------- */}
+      <div className="pointer-events-none absolute right-3 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-10 flex flex-col items-end gap-2 sm:right-5 sm:bottom-5">
+        {features.sixDof && (
+          <div className="flex items-center gap-2">
+            <RollButton label="向左翻滚 (Z)" onHold={(v) => engineRef.current?.setRollInput(v ? -1 : 0)}>
+              <RotateCcw className="size-5" />
+            </RollButton>
+            <RollButton label="向右翻滚 (C)" onHold={(v) => engineRef.current?.setRollInput(v ? 1 : 0)}>
+              <RotateCw className="size-5" />
+            </RollButton>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {features.overlap && (
+            <RoundBtn label="共鸣 · 切换相位 (R)" onClick={() => engineRef.current?.cycleResonate()}>
+              <Sparkles className="size-5" />
+            </RoundBtn>
+          )}
+          {cfg.waypointsEnabled && cfg.waypointTeleportEnabled && snap?.nearWaypoint && (
+            <RoundBtn label={`路标传送 · 从「${snap.nearWaypoint.symbol}」出发 (T)`} active onClick={() => openWaypointPicker()} badge="T">
+              <MapPin className="size-5" />
+            </RoundBtn>
+          )}
+          {cfg.waypointsEnabled && (
+            <RoundBtn
+              label={`墙面路标 (Q)${snap?.aimedWall ? ' · 已对准可标记墙面' : ''}`}
+              active={!!snap?.aimedWall}
+              onClick={() => setMarkOpen(true)}
+              badge={snap && snap.marksCount > 0 ? String(snap.marksCount) : undefined}
+            >
+              <Flag className="size-5" />
+            </RoundBtn>
+          )}
+          {cfg.sprintMultiplier > 1 && (
+            <RoundBtn label={`疾跑 ×${cfg.sprintMultiplier}`} active={sprint} onClick={toggleSprint}>
+              <Zap className="size-5" />
+            </RoundBtn>
+          )}
+          {snap && (snap.nearLadder || snap.pickaxes > 0) && (
+            <button
+              type="button"
+              onClick={() => engineRef.current?.interact()}
+              aria-label="交互 (E)"
+              className="pointer-events-auto relative flex h-16 min-w-16 flex-col items-center justify-center gap-0.5 rounded-2xl border border-white/25 bg-white/15 px-3 text-white shadow-xl backdrop-blur-md transition active:scale-95"
+            >
+              {snap.nearLadder ? (
+                <>
+                  {snap.nearLadder.dir === 'up' ? <ChevronUp className="size-6" /> : <ArrowDown className="size-6" />}
+                  <span className="text-[10px] leading-none font-medium text-white/85">
+                    {snap.nearLadder.dir === 'up' ? '爬梯上行' : '爬梯下行'} · 第{snap.nearLadder.toLayer + 1}层
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Pickaxe className="size-6" />
+                  <span className="text-[10px] leading-none font-medium text-white/85">镐子 ×{snap.pickaxes}</span>
+                </>
+              )}
+              <span className="absolute -top-1.5 -left-1.5 rounded-md border border-white/15 bg-black/70 px-1 font-mono text-[9px] leading-4 text-white/60">E</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ------------------------------ 暂停 ------------------------------ */}
+      {paused && !result && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md">
+          <div className="animate-fade-up w-full max-w-md overflow-hidden rounded-2xl border border-white/10 bg-[#121317]/95 shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
+              <div className="flex items-center gap-3">
+                <span className="grid size-10 place-items-center rounded-xl" style={{ background: `${modeMeta.accent}22`, color: modeMeta.accent }}>
+                  <Pause className="size-5" />
+                </span>
+                <div>
+                  <div className="text-base font-semibold tracking-tight">已暂停</div>
+                  <div className="mt-0.5 text-xs text-white/50">{payload.worldName} · {modeMeta.name} · {sessionMeta.name}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={resumeGame}
+                aria-label="继续游戏"
+                className="grid size-9 place-items-center rounded-xl text-white/60 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <div className="scrollbar-thin max-h-[74dvh] overflow-y-auto p-5">
+              <div className="grid grid-cols-3 gap-2">
+                <StatTile label={sessionMeta.timed ? '已用时' : '用时'} value={sessionMeta.timed ? formatTime(timeMs, false) : '不计时'} />
+                <StatTile label="完成度" value={`${Math.round(clamp(progress, 0, 1) * 100)}%`} />
+                <StatTile
+                  label={sessionMeta.scored ? '当前得分' : '对局模式'}
+                  value={sessionMeta.scored ? String(snap?.liveScore.total ?? 0) : sessionMeta.name.replace('模式', '')}
+                />
+              </div>
+              <div className="mt-4 grid gap-2">
+                <Button className="h-11 w-full" onClick={resumeGame}>
+                  <Play className="size-4" />继续游戏
+                </Button>
+                <div className="grid grid-cols-2 gap-2">
+                  {!online && (
+                    <Button variant="outline" className="h-10" onClick={() => { setPaused(false); onRetry() }}>
+                      <RefreshCw className="size-4" />重开一局
+                    </Button>
+                  )}
+                  <Button variant="outline" className={cn('h-10', online && 'col-span-2')} onClick={exitGame}>
+                    <Home className="size-4" />{online ? '退出到房间' : '退出到准备页'}
+                  </Button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setHelpOpen((v) => !v)}
+                  className="mt-1 flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-left text-sm text-white/75 transition hover:bg-white/[0.06]"
+                >
+                  <span className="flex items-center gap-2"><Keyboard className="size-4 text-white/50" />操作说明</span>
+                  <ChevronUp className={cn('size-4 text-white/40 transition-transform', !helpOpen && 'rotate-180')} />
+                </button>
+                {helpOpen && <ControlsHelp features={features} cfg={cfg} online={online} />}
+              </div>
+              <p className="mt-4 text-center text-[11px] leading-relaxed text-white/35">
+                退出后本局进度不会保留{sessionMeta.timed ? '，也不会记录成绩' : ''}。「重开一局」会换一张新迷宫，配置不变。
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ------------------------------ 结算 ------------------------------ */}
+      {result && (() => {
+        const success = result.success
+        const showScore = sessionMode === 'contest' && success
+        const newBestTime = success && sessionMode !== 'casual' && (prevBest.time === null || result.timeMs < prevBest.time)
+        const newBestScore = showScore && (prevBest.score === null || result.score > prevBest.score)
+        const chips = statChips(result.stats, features)
+        return (
+          <div className="absolute inset-0 z-40 overflow-y-auto bg-black/70 backdrop-blur-md">
+            <div className="flex min-h-full items-center justify-center p-4 py-8">
+              <div className="animate-fade-up w-full max-w-lg overflow-hidden rounded-2xl border border-white/10 bg-[#111216]/95 shadow-2xl">
+                <div className="relative overflow-hidden border-b border-white/10 px-5 pt-5 pb-4">
+                  <div
+                    className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full opacity-25 blur-3xl"
+                    style={{ background: success ? modeMeta.accent : '#ef4444' }}
+                  />
+                  <div className="relative flex items-start gap-3">
+                    <span className={cn('grid size-11 shrink-0 place-items-center rounded-2xl', success ? 'bg-amber-300/15 text-amber-200' : 'bg-red-500/15 text-red-300')}>
+                      {success ? <Trophy className="size-5" /> : <Ghost className="size-5" />}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-lg leading-tight font-semibold tracking-tight">{success ? '走出迷宫' : '倒在了回廊里'}</div>
+                      <div className="mt-1 text-xs leading-relaxed text-white/50">
+                        {payload.worldName} · {modeMeta.name} · {sessionMeta.name}{online ? ` · 联机 ${payload.players ?? 1} 人` : ''}
+                      </div>
+                      {!success && result.reason && (
+                        <div className="mt-2 rounded-lg border border-red-400/20 bg-red-500/10 px-2.5 py-1.5 text-xs leading-relaxed text-red-200">
+                          {result.reason}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="scrollbar-thin max-h-[60dvh] overflow-y-auto p-5">
+                  <div className={cn('grid gap-2', showScore ? 'grid-cols-2' : 'grid-cols-1')}>
+                    {sessionMeta.timed && (
+                      <div className="relative rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
+                        <div className="flex items-center justify-between gap-2 text-[10px] tracking-wide text-white/40">
+                          <span>{success ? '通关用时' : '坚持用时'}</span>
+                          {newBestTime && (
+                            <span className="flex items-center gap-0.5 rounded-full bg-amber-300/15 px-1.5 py-0.5 font-medium whitespace-nowrap text-amber-200">
+                              <Star className="size-2.5" />新纪录
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 font-mono text-3xl leading-none font-semibold tracking-tight text-white tabular-nums">{formatTime(result.timeMs)}</div>
+                      </div>
+                    )}
+                    {showScore && (
+                      <div className="relative rounded-xl border border-amber-300/20 bg-amber-300/[0.06] px-4 py-3">
+                        <div className="flex items-center justify-between gap-2 text-[10px] tracking-wide text-amber-200/60">
+                          <span>最终得分</span>
+                          {newBestScore && (
+                            <span className="flex items-center gap-0.5 rounded-full bg-amber-300/15 px-1.5 py-0.5 font-medium whitespace-nowrap text-amber-200">
+                              <Star className="size-2.5" />新纪录
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-1 font-mono text-3xl leading-none font-semibold tracking-tight text-amber-200 tabular-nums">{result.score}</div>
+                      </div>
+                    )}
+                  </div>
+
+                  {sessionMode === 'casual' && (
+                    <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-white/55">
+                      娱乐模式不计时、不计分，也不会写入历史记录。想留下成绩，可以在准备页切换到竞速或竞赛模式。
+                    </div>
+                  )}
+                  {sessionMode === 'time' && (
+                    <p className="mt-2 text-[11px] leading-relaxed text-white/40">
+                      {success
+                        ? '竞速模式只记录用时。每次完成或失败都会按当前配置指纹归档，可在「历史记录」中回看。'
+                        : '竞速模式只记录用时，本局未完成——失败记录同样会归档，但不计入最佳用时。'}
+                    </p>
+                  )}
+
+                  {showScore && result.breakdown.lines.length > 0 && (
+                    <div className="mt-4">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium tracking-wide text-white/60">计分明细</span>
+                        <span className="text-[11px] text-white/35">抵达 + 用时 + 玩法 + 环境系数</span>
+                      </div>
+                      <div className="overflow-hidden rounded-xl border border-white/10">
+                        {result.breakdown.lines.map((line, i) => (
+                          <ScoreRow key={`${line.label}-${i}`} line={line} />
+                        ))}
+                        <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-white/[0.04] px-3 py-2.5">
+                          <span className="text-sm font-semibold text-white/85">总分</span>
+                          <span className="font-mono text-base font-semibold text-amber-200 tabular-nums">{result.breakdown.total}</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {chips.length > 0 && (
+                    <div className="mt-4 flex flex-wrap gap-1.5">
+                      {chips.map((c) => (
+                        <span key={c} className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-white/65">{c}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2 border-t border-white/10 bg-white/[0.02] p-4 sm:flex-row">
+                  {!online && (
+                    <Button className="h-11 flex-1" onClick={() => onRetry()}>
+                      <RefreshCw className="size-4" />再走一局 · 新种子
+                    </Button>
+                  )}
+                  <Button variant="outline" className={cn('h-11', online ? 'flex-1' : 'sm:w-36')} onClick={exitGame}>
+                    {online ? <><Users className="size-4" />返回房间</> : <><Home className="size-4" />返回准备页</>}
+                  </Button>
+                </div>
+                {online && (
+                  <p className="px-4 pb-4 text-center text-[11px] leading-relaxed text-white/35">
+                    {sessionMode === 'casual' ? '娱乐模式不记录成绩。' : '本局成绩已按配置指纹记录。'}回到房间后，房主可以再次开始下一局。
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* ------------------------------ 路标面板 ------------------------------ */}
+      <Sheet
+        open={markOpen}
+        onClose={() => setMarkOpen(false)}
+        title="墙面路标"
+        description="对准 3 格以内的一面墙，留下大写字母或八方向箭头。"
+      >
+        <div className="scrollbar-thin flex-1 overflow-y-auto px-4 pt-3 pb-5 sm:px-5">
+          {(() => {
+            const aimed = snap?.aimedWall ?? null
+            const aimedMark = snap?.aimedMark ?? null
+            const erased = snap?.aimedErased ?? 0
+            const limit = cfg.waypointEraseLimit
+            const blocked = !!aimed && !aimedMark && erased > 0 && erased >= limit
+            return (
+              <>
+                <div className={cn('rounded-xl border px-3.5 py-3', aimed ? 'border-emerald-400/25 bg-emerald-400/[0.06]' : 'border-border bg-muted/40')}>
+                  <div className="flex items-center gap-2 text-sm">
+                    {aimed ? <Target className="size-4 text-emerald-300" /> : <Eye className="size-4 text-muted-foreground" />}
+                    <span className={aimed ? 'text-foreground' : 'text-muted-foreground'}>
+                      {aimed ? `已对准墙面 · 格子 (${aimed.wx}, ${aimed.wz})` : '还没有对准墙面'}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                    {aimed
+                      ? aimedMark
+                        ? `这面墙上已有路标「${aimedMark.symbol}」，选择新符号后可以替换。此位置已抹去 ${erased} / ${limit} 次。`
+                        : blocked
+                          ? `这面墙已被抹去 ${erased} 次，达到上限（${limit}），不能再留下路标。`
+                          : `选择下方符号后留下标记。此位置还可被抹去 ${Math.max(0, limit - erased)} 次。`
+                      : '走到墙边（3 格以内）并面向墙壁，再选择符号留下标记。'}
+                  </div>
+                </div>
+
+                <div className="mt-4">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-medium tracking-wide text-muted-foreground">选择符号</span>
+                    <span className="font-mono text-[11px] text-muted-foreground">A–Z · 八方向</span>
+                  </div>
+                  <div className="grid grid-cols-9 gap-1.5">
+                    {MARK_SYMBOLS.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setSymbol(s)}
+                        aria-label={`符号 ${s}`}
+                        aria-pressed={symbol === s}
+                        className={cn(
+                          'grid aspect-square place-items-center rounded-lg border text-sm font-semibold transition',
+                          symbol === s
+                            ? 'border-amber-300/70 bg-amber-300/20 text-amber-100 shadow-[0_0_0_1px_rgba(252,211,77,0.25)]'
+                            : 'border-border bg-muted/40 text-foreground/80 hover:bg-accent',
+                        )}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-4 grid gap-2">
+                  <Button className="h-10" disabled={!aimed || blocked} onClick={() => { engineRef.current?.placeWaypoint(symbol) }}>
+                    <Flag className="size-4" />{aimedMark ? `替换为「${symbol}」` : `在墙面留下「${symbol}」`}
+                  </Button>
+                  <Button variant="outline" className="h-10" disabled={!aimed || !aimedMark} onClick={() => { engineRef.current?.eraseWaypoint() }}>
+                    <Eraser className="size-4" />抹去这面墙上的路标{aimedMark ? `（「${aimedMark.symbol}」）` : ''}
+                  </Button>
+                </div>
+
+                <div className="mt-4 rounded-xl border border-border bg-muted/30 px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-xs leading-relaxed text-muted-foreground">
+                      {!cfg.waypointTeleportEnabled
+                        ? '路标传送未开启，仅可留作记号与方向指引。'
+                        : snap?.nearWaypoint
+                          ? <>你正站在路标「{snap.nearWaypoint.symbol}」旁，可传送到本层其他内容相同的路标。</>
+                          : '路标传送已开启：走到一处路标旁，即可传送到内容相同的其他路标。'}
+                    </div>
+                    {cfg.waypointTeleportEnabled && snap?.nearWaypoint && (
+                      <Button size="sm" variant="outline" className="shrink-0" onClick={() => { setMarkOpen(false); openWaypointPicker() }}>
+                        <MapPin className="size-3.5" />传送
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+                  同一位置被抹去的次数达到上限（当前世界为 {cfg.waypointEraseLimit} 次，最高 28 次）后，不可再在该墙面留下标记。
+                </p>
+              </>
+            )
+          })()}
+        </div>
+      </Sheet>
+
+      {/* ------------------------------ 路标传送 ------------------------------ */}
+      <Sheet
+        open={wpOpen}
+        onClose={() => setWpOpen(false)}
+        title="路标传送"
+        description={wpTargets ? `从路标「${wpTargets.current.symbol}」出发，传送到本层内容相同的其他路标。` : undefined}
+      >
+        <div className="scrollbar-thin flex-1 overflow-y-auto px-4 pt-3 pb-5 sm:px-5">
+          {wpTargets && wpTargets.targets.length > 0 ? (
+            <div className="space-y-2">
+              {wpTargets.targets.map((t) => {
+                const dist = Math.hypot(t.openX + 0.5 - (snap?.map.player.x ?? 0), t.openZ + 0.5 - (snap?.map.player.z ?? 0))
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => { engineRef.current?.teleportToWaypoint(t); setWpOpen(false) }}
+                    className="flex w-full items-center gap-3 rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-left transition hover:bg-accent"
+                  >
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-amber-300/20 text-base font-bold text-amber-200">{t.symbol}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm text-foreground">格子 ({t.openX}, {t.openZ})</span>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">墙面 ({t.wx}, {t.wz})</span>
+                    </span>
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">{dist.toFixed(1)} 格外</span>
+                    <MapPin className="size-4 shrink-0 text-amber-300" />
+                  </button>
+                )
+              })}
+              <p className="pt-1 text-[11px] leading-relaxed text-muted-foreground">
+                传送计入「传送次数」，在竞赛模式中会影响得分。
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+              附近没有可以抵达的相同路标。
+            </div>
+          )}
+        </div>
+      </Sheet>
+
+      {/* ------------------------------ 定点传送 ------------------------------ */}
+      <Dialog open={telePick} onClose={() => setTelePick(false)} className="max-w-[430px]">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2"><MapPin className="size-4 text-amber-300" />定点传送</DialogTitle>
+          <DialogDescription>在地图上选择一处<strong className="font-medium text-foreground/80">已经探索过</strong>的可通行格子，立即传送过去。追猎者不会因此停下。</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          {snap && (
+            <div className="mx-auto my-2 aspect-square w-full max-w-[330px] overflow-hidden rounded-2xl border border-border bg-[#0a0b0f] shadow-inner">
+              <GameMinimap snap={snap} cfg={cfg} pickMode onPick={handleTeleFixedPick} onReject={rejectPick} className="size-full" />
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-[#a5f0ff]" />你</span>
+            <span className="flex items-center gap-1"><span className="size-2 rotate-45 bg-[#ffc06e]" />终点</span>
+            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-[#7ee3b0]" />起点</span>
+            <span className="flex items-center gap-1"><span className="size-2 rounded-full bg-rose-400" />幽灵 / 鬼</span>
+            <span className="flex items-center gap-1"><span className="size-2 rounded-sm bg-amber-300" />路标</span>
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setTelePick(false)}>放弃传送</Button>
+        </DialogFooter>
+      </Dialog>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  small presentational pieces                                        */
+/* ------------------------------------------------------------------ */
+
+const CHIP_TONES = {
+  neutral: 'border-white/10 text-white/75',
+  amber: 'border-amber-300/25 text-amber-100',
+  red: 'border-red-400/30 text-red-200',
+  rose: 'border-rose-400/25 text-rose-100',
+  emerald: 'border-emerald-400/25 text-emerald-100',
+  sky: 'border-sky-400/25 text-sky-100',
+  violet: 'border-violet-400/25 text-violet-100',
+} as const
+
+function Chip({ icon, children, tone = 'neutral', pulse }: {
+  icon?: React.ReactNode
+  children: React.ReactNode
+  tone?: keyof typeof CHIP_TONES
+  pulse?: boolean
+}) {
+  return (
+    <span className={cn('glass flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] leading-none whitespace-nowrap shadow-lg', CHIP_TONES[tone], pulse && 'animate-pulse')}>
+      {icon}
+      {children}
+    </span>
+  )
+}
+
+function StatTile({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5">
+      <div className="text-[10px] tracking-wide text-white/40">{label}</div>
+      <div className="mt-1 truncate font-mono text-sm font-semibold text-white/90 tabular-nums">{value}</div>
+    </div>
+  )
+}
+
+function RoundBtn({ children, label, onClick, active, badge, disabled }: {
+  children: React.ReactNode
+  label: string
+  onClick?: () => void
+  active?: boolean
+  badge?: React.ReactNode
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'pointer-events-auto relative grid size-12 touch-none place-items-center rounded-2xl border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
+        active ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80 hover:bg-white/10',
+      )}
+    >
+      {children}
+      {badge !== undefined && (
+        <span className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full border border-black/40 bg-amber-300 px-1 font-mono text-[10px] leading-none font-bold text-black">
+          {badge}
+        </span>
+      )}
+    </button>
+  )
+}
+
+function RollButton({ label, children, onHold }: {
+  label: string
+  children: React.ReactNode
+  onHold: (down: boolean) => void
+}) {
+  const [down, setDown] = React.useState(false)
+  const set = (v: boolean) => {
+    setDown(v)
+    onHold(v)
+  }
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* noop */ }
+        set(true)
+      }}
+      onPointerUp={() => set(false)}
+      onPointerCancel={() => set(false)}
+      onLostPointerCapture={() => { if (down) set(false) }}
+      className={cn(
+        'pointer-events-auto grid size-12 touch-none place-items-center rounded-2xl border shadow-lg backdrop-blur-md transition active:scale-95',
+        down ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80 hover:bg-white/10',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+function VirtualJoystick({ onChange, onRelease }: { onChange: (x: number, y: number) => void; onRelease: () => void }) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  const pidRef = React.useRef<number | null>(null)
+  const [knob, setKnob] = React.useState({ x: 0, y: 0 })
+
+  const update = (clientX: number, clientY: number) => {
+    const el = ref.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    const max = r.width / 2 - 14
+    let dx = clientX - (r.left + r.width / 2)
+    let dy = clientY - (r.top + r.height / 2)
+    const len = Math.hypot(dx, dy)
+    if (len > max) {
+      dx = (dx / len) * max
+      dy = (dy / len) * max
+    }
+    setKnob({ x: dx, y: dy })
+    onChange(dx / max, -dy / max)
+  }
+  const end = () => {
+    pidRef.current = null
+    setKnob({ x: 0, y: 0 })
+    onRelease()
+  }
+
+  return (
+    <div
+      ref={ref}
+      role="application"
+      aria-label="移动摇杆"
+      onPointerDown={(e) => {
+        e.preventDefault()
+        pidRef.current = e.pointerId
+        try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* noop */ }
+        update(e.clientX, e.clientY)
+      }}
+      onPointerMove={(e) => { if (pidRef.current === e.pointerId) update(e.clientX, e.clientY) }}
+      onPointerUp={(e) => { if (pidRef.current === e.pointerId) end() }}
+      onPointerCancel={(e) => { if (pidRef.current === e.pointerId) end() }}
+      className="pointer-events-auto relative size-[118px] touch-none rounded-full border border-white/15 bg-black/35 shadow-2xl backdrop-blur-md"
+    >
+      <div className="pointer-events-none absolute inset-3 rounded-full border border-white/10" />
+      <div className="pointer-events-none absolute top-1/2 left-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/25" />
+      <div
+        className="pointer-events-none absolute top-1/2 left-1/2 grid size-12 place-items-center rounded-full border border-white/30 bg-white/20 shadow-lg backdrop-blur-sm"
+        style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
+      >
+        <span className="size-3 rounded-full bg-white/70" />
+      </div>
+    </div>
+  )
+}
+
+function ControlsHelp({ features, cfg, online }: { features: Features; cfg: MazeConfig; online: boolean }) {
+  const rows: [React.ReactNode, string][] = [
+    [<><Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd> / 摇杆</>, '移动（六自由度下严格沿视线方向）'],
+    ['鼠标拖动 / 点击画面锁定 / 触屏滑动', '转动视角'],
+    [<><Kbd>Shift</Kbd> / 右下疾跑键</>, cfg.sprintMultiplier > 1 ? `疾跑（×${cfg.sprintMultiplier}）` : '疾跑（本世界已关闭）'],
+    [<><Kbd>E</Kbd> / 右下方块键</>, '爬梯子 / 对墙使用镐子'],
+    [<><Kbd>Q</Kbd> / 旗帜键</>, '对准 3 格内的墙面留下路标'],
+    [<span><Kbd>X</Kbd></span>, '抹去当前对准墙面上的路标'],
+  ]
+  if (cfg.waypointsEnabled && cfg.waypointTeleportEnabled) {
+    rows.push([<><Kbd>T</Kbd> / 图钉键</>, '在路标旁传送至内容相同的其他路标'])
+  }
+  if (features.overlap) rows.push([<span><Kbd>R</Kbd></span>, '共鸣：切换到下一个相位'])
+  if (features.sixDof) rows.push([<><Kbd>Z</Kbd><Kbd>C</Kbd> / 翻滚键</>, '向左 / 向右滚转'])
+  if (cfg.minimapEnabled && cfg.minimapTeleportEnabled) rows.push(['点击小地图', '传送到所选的可通行格子'])
+  rows.push([<span><Kbd>Esc</Kbd></span>, '暂停 / 继续'])
+  return (
+    <div className="mt-2 space-y-2 rounded-xl border border-white/10 bg-white/[0.02] p-3">
+      {rows.map(([k, v], i) => (
+        <div key={i} className="flex items-start justify-between gap-3 text-xs">
+          <span className="flex shrink-0 flex-wrap items-center gap-1 text-white/75">{k}</span>
+          <span className="text-right leading-relaxed text-white/45">{v}</span>
+        </div>
+      ))}
+      {online && (
+        <p className="border-t border-white/10 pt-2 text-[11px] leading-relaxed text-white/40">
+          联机对局：同一房间的玩家用同一个种子进入同一座迷宫，各自计时；走过的豆子与道具会在彼此的世界里消失。
+        </p>
+      )}
+    </div>
+  )
+}
+
+function ScoreRow({ line }: { line: ScoreLine }) {
+  const negative = line.kind === 'penalty' || line.points < 0
+  const color = negative
+    ? 'text-red-300'
+    : line.kind === 'multiplier'
+      ? 'text-[#f2b06e]'
+      : line.kind === 'plugin'
+        ? 'text-violet-300'
+        : line.kind === 'base'
+          ? 'text-white/85'
+          : 'text-emerald-300'
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-3 py-2 last:border-b-0">
+      <div className="min-w-0">
+        <div className="flex items-center gap-1.5 text-[13px] leading-tight text-white/80">
+          {line.kind === 'plugin' && <Sparkles className="size-3 shrink-0 text-violet-300" />}
+          <span className="truncate">{line.label}</span>
+        </div>
+        {line.detail && <div className="mt-0.5 truncate text-[11px] leading-snug text-white/35">{line.detail}</div>}
+      </div>
+      <div className={cn('shrink-0 font-mono text-sm font-medium tabular-nums', color)}>
+        {line.points > 0 ? `+${line.points}` : String(line.points)}
+      </div>
+    </div>
+  )
+}
+
+function statChips(stats: RunStats, features: Features): string[] {
+  const out: string[] = [`行走 ${Math.round(stats.steps)} 步`]
+  if (stats.beansTotal > 0) out.push(`豆子 ${stats.beansEaten} / ${stats.beansTotal}`)
+  if ((features.chasers || features.pacGhosts) && Number.isFinite(stats.livesLeft)) out.push(`剩余生命 ${Math.max(0, stats.livesLeft)}`)
+  if (stats.treasure > 0) out.push(`宝物 ${stats.treasure}`)
+  if (stats.miscPickups > 0) out.push(`道具 ${stats.miscPickups}`)
+  if (stats.pickaxeBreaks > 0) out.push(`破墙 ${stats.pickaxeBreaks}`)
+  if (stats.layersCount > 1) out.push(`${stats.layersCount} 层`)
+  if (features.overlap) out.push(`理智 ${Math.round(stats.sanityLeft)}`)
+  if (stats.resonances > 0) out.push(`共鸣 ${stats.resonances}`)
+  if (stats.stagesCleared > 0) out.push(`轮回 ${stats.stagesCleared} 重`)
+  if (stats.teleports > 0) out.push(`传送 ${stats.teleports} 次`)
+  return out
+}
