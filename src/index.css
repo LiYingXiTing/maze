@@ -166,6 +166,24 @@
   .safe-top { padding-top: env(safe-area-inset-top, 0px); }
   .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
   .no-select { user-select: none; -webkit-user-select: none; }
+
+  /* ---------- 触控命中区 ----------
+     视觉尺寸不动，命中区扩到 44px；只用于四周至少留 6px 间隔的独立按钮，
+     相邻按钮（分段控件、工具条）请直接加高元素本身。 */
+  .tap { position: relative; }
+  .tap::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    border-radius: 14px;
+  }
+  /* 按压反馈：移动端没有 hover，按下必须可见 */
+  .press { transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease, color 150ms ease; }
+  .press:active { transform: scale(0.96); }
 }
 
 /* ---------- motion ---------- */
@@ -310,5 +328,11 @@
 .font-display {
   font-family: var(--font-sans);
   letter-spacing: -0.045em;
+}
+/* 中文展示标题：拉丁负字距会把汉字横向压扁，这里归零，靠字重与行高立气势 */
+.font-display-cn {
+  font-family: var(--font-sans);
+  letter-spacing: -0.01em;
+  font-weight: 600;
 }
 .tabular { font-variant-numeric: tabular-nums; }
