@@ -1,18 +1,18 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
+const fieldBase = 'w-full min-w-0 rounded-lg border border-input bg-transparent text-base outline-none transition-[color,box-shadow,border-color] placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 dark:bg-input/30 md:text-sm'
+
 export function Input({ className, type = 'text', ...props }: React.ComponentProps<'input'>) {
   return (
     <input
       type={type}
       data-slot="input"
       className={cn(
-        'flex h-11 w-full min-w-0 rounded-[3px] border border-input bg-[#0a0c10]/70 px-3 py-1 text-sm outline-none',
-        'placeholder:text-muted-foreground/70',
-        'transition-[border-color,background-color] focus-visible:border-ring/60 focus-visible:bg-[#0a0c10]',
-        'aria-invalid:border-destructive',
-        'disabled:pointer-events-none disabled:opacity-40',
-        'file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium',
+        'flex h-11 px-3 py-1',
+        fieldBase,
+        'disabled:pointer-events-none disabled:opacity-50',
+        'file:inline-flex file:h-7 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground',
         className,
       )}
       {...props}
@@ -25,10 +25,9 @@ export function Textarea({ className, ...props }: React.ComponentProps<'textarea
     <textarea
       data-slot="textarea"
       className={cn(
-        'flex min-h-20 w-full rounded-[3px] border border-input bg-[#0a0c10]/70 px-3 py-2 text-sm leading-relaxed outline-none',
-        'placeholder:text-muted-foreground/70',
-        'transition-[border-color,background-color] focus-visible:border-ring/60 focus-visible:bg-[#0a0c10]',
-        'disabled:cursor-not-allowed disabled:opacity-40',
+        'flex min-h-20 px-3 py-2 text-sm leading-relaxed',
+        fieldBase,
+        'disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}

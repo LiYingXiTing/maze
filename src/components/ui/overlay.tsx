@@ -52,6 +52,8 @@ function useModalLifecycle(open: boolean, onClose: () => void) {
   }, [open])
 }
 
+const closeBtn = 'press absolute top-2.5 right-2.5 z-10 inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent'
+
 export function Dialog({
   open,
   onClose,
@@ -69,22 +71,18 @@ export function Dialog({
   if (!open) return null
   return createPortal(
     <div className="fixed inset-0 z-[100]">
-      <div className="overlay-backdrop absolute inset-0 bg-[#050609]/80 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="overlay-backdrop absolute inset-0 bg-black/40 backdrop-blur-[2px] dark:bg-black/60" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         className={cn(
           'overlay-card fixed top-1/2 left-1/2 flex max-h-[min(90dvh,900px)] w-[calc(100vw-1.25rem)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',
-          'rounded-[4px] border border-border bg-popover text-popover-foreground shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]',
+          'rounded-xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/10',
           className,
         )}
       >
         {!hideClose && (
-          <button
-            onClick={onClose}
-            aria-label="关闭"
-            className="press absolute top-2.5 right-2.5 z-10 inline-flex size-9 items-center justify-center rounded-[3px] text-muted-foreground active:bg-accent"
-          >
+          <button onClick={onClose} aria-label="关闭" className={closeBtn}>
             <X className="size-4" />
           </button>
         )}
@@ -96,21 +94,21 @@ export function Dialog({
 }
 
 export function DialogHeader({ className, children, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('flex flex-col gap-1.5 px-4 pt-4 pr-12 pb-2', className)} {...props}>{children}</div>
+  return <div className={cn('flex flex-col gap-1.5 px-5 pt-5 pr-12 pb-2', className)} {...props}>{children}</div>
 }
 export function DialogTitle({ className, ...props }: React.ComponentProps<'h2'>) {
-  return <h2 className={cn('text-[17px] font-semibold', className)} {...props} />
+  return <h2 className={cn('text-base leading-snug font-semibold', className)} {...props} />
 }
 export function DialogDescription({ className, ...props }: React.ComponentProps<'p'>) {
   return <p className={cn('text-[13px] leading-relaxed text-muted-foreground', className)} {...props} />
 }
 export function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
-  return <div className={cn('scrollbar-none min-h-0 flex-1 overflow-y-auto px-4 py-2', className)} {...props} />
+  return <div className={cn('scrollbar-none min-h-0 flex-1 overflow-y-auto px-5 py-2', className)} {...props} />
 }
 export function DialogFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
-      className={cn('flex flex-col-reverse gap-2 border-t border-border px-4 py-3 sm:flex-row sm:justify-end', className)}
+      className={cn('flex flex-col-reverse gap-2 border-t border-border px-5 py-3.5 sm:flex-row sm:justify-end', className)}
       {...props}
     />
   )
@@ -139,31 +137,27 @@ export function Sheet({
   const resolved = side === 'auto' ? (landscape ? 'right' : 'bottom') : side
   return createPortal(
     <div className="fixed inset-0 z-[100]">
-      <div className="overlay-backdrop absolute inset-0 bg-[#050609]/78 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="overlay-backdrop absolute inset-0 bg-black/40 backdrop-blur-[2px] dark:bg-black/60" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         className={cn(
-          'fixed flex flex-col overflow-hidden border-border bg-popover text-popover-foreground',
-          resolved === 'right' && 'overlay-sheet-right top-0 right-0 bottom-0 w-[min(440px,100vw)] border-l',
-          resolved === 'left' && 'overlay-sheet-right top-0 left-0 bottom-0 w-[min(440px,100vw)] border-r',
-          resolved === 'bottom' && 'overlay-sheet-up right-0 bottom-0 left-0 max-h-[88dvh] rounded-t-[6px] border-t',
+          'fixed flex flex-col overflow-hidden bg-popover text-popover-foreground shadow-2xl',
+          resolved === 'right' && 'overlay-sheet-right top-0 right-0 bottom-0 w-[min(440px,100vw)] border-l border-border',
+          resolved === 'left' && 'overlay-sheet-right top-0 left-0 bottom-0 w-[min(440px,100vw)] border-r border-border',
+          resolved === 'bottom' && 'overlay-sheet-up right-0 bottom-0 left-0 max-h-[88dvh] rounded-t-2xl border-t border-border',
           className,
         )}
       >
         {(title || description) && (
-          <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3 pr-12">
+          <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3.5 pr-12">
             <div className="min-w-0">
-              {title && <div className="truncate text-[15px] font-semibold">{title}</div>}
-              {description && <div className="mt-0.5 text-[12px] text-muted-foreground">{description}</div>}
+              {title && <div className="truncate text-base leading-snug font-semibold">{title}</div>}
+              {description && <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</div>}
             </div>
           </div>
         )}
-        <button
-          onClick={onClose}
-          aria-label="关闭"
-          className="press absolute top-2.5 right-2 inline-flex size-9 items-center justify-center rounded-[3px] text-muted-foreground active:bg-accent"
-        >
+        <button onClick={onClose} aria-label="关闭" className={closeBtn}>
           <X className="size-4" />
         </button>
         {children}

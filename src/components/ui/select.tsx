@@ -28,9 +28,9 @@ export function Select({
         disabled={disabled}
         onChange={(e) => onValueChange(e.target.value)}
         className={cn(
-          'select-native flex h-11 w-full items-center rounded-[3px] border border-input bg-[#0a0c10]/70 py-1 pr-8 pl-3 text-sm outline-none',
-          'transition-[border-color] focus-visible:border-ring/60',
-          'disabled:cursor-not-allowed disabled:opacity-40 [&>option]:bg-popover [&>option]:text-popover-foreground',
+          'select-native flex h-11 w-full items-center rounded-lg border border-input bg-transparent py-1 pr-8 pl-3 text-sm outline-none',
+          'transition-[color,box-shadow,border-color] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
+          'disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 [&>option]:bg-popover [&>option]:text-popover-foreground',
         )}
         {...props}
       >
@@ -39,7 +39,7 @@ export function Select({
           <option key={String(o.value)} value={o.value}>{o.label}</option>
         ))}
       </select>
-      <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+      <ChevronDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
     </div>
   )
 }

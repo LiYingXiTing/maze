@@ -45,14 +45,14 @@ function BalanceTag({ fieldKey, locked }: { fieldKey: keyof MazeConfig; locked?:
   ].filter(Boolean).join('\n')
   if (!ranked) {
     return (
-      <span title={detail} className="inline-flex h-[16px] shrink-0 items-center rounded-[2px] border border-border/70 bg-muted/40 px-1 text-[9px] leading-none text-muted-foreground/80">
+      <span title={detail} className="inline-flex h-[18px] shrink-0 items-center rounded-full border border-transparent bg-muted px-1.5 text-[9.5px] leading-none font-medium text-muted-foreground">
         不计指纹
       </span>
     )
   }
   if (locked) {
     return (
-      <span title={detail} className="inline-flex h-[16px] shrink-0 items-center rounded-[2px] border border-[var(--ember)]/35 bg-[var(--ember)]/[0.07] px-1 text-[9px] leading-none text-[var(--ember)]/90">
+      <span title={detail} className="inline-flex h-[18px] shrink-0 items-center rounded-full border border-transparent bg-warning/12 px-1.5 text-[9.5px] leading-none font-medium text-warning">
         已锁定
       </span>
     )
@@ -135,7 +135,7 @@ function ColorField({ value, onChange, disabled }: { value: string; onChange: (v
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        className="color-input size-11 shrink-0 cursor-pointer rounded-[2px] lg:size-7"
+        className="color-input size-11 shrink-0 cursor-pointer rounded-lg lg:size-7"
         aria-label="选择颜色"
       />
       <Input
@@ -186,7 +186,7 @@ function GhostsEditor({
           <div key={i} className="border-b border-border/50 py-2.5 last:border-b-0">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[13px] font-medium">
-                <span className="inline-flex size-5 items-center justify-center rounded-[2px] bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
+                <span className="inline-flex size-5 items-center justify-center rounded-md bg-muted text-[11px] text-muted-foreground tabular">{i + 1}</span>
                 鬼 #{i + 1}
                 <Badge variant={g.strength >= 4 ? 'destructive' : 'secondary'} className="font-normal">
                   {GHOST_STRENGTH_LABELS[g.strength - 1]}
@@ -304,7 +304,7 @@ function LayersEditor({
                   const val = l[key] ?? (key === 'wallColor' ? effective.wallColor : key === 'floorColor' ? effective.floorColor : effective.skyColor)
                   const own = !!l[key]
                   return (
-                    <div key={key} className="flex items-center justify-between gap-2 rounded-[2px] border bg-card/60 px-2 py-1.5">
+                    <div key={key} className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/50 px-2 py-1.5">
                       <span className="text-xs text-muted-foreground">{label}{own ? '' : ' · 跟随基础'}</span>
                       <div className="flex items-center gap-1">
                         <input
@@ -397,20 +397,20 @@ function CustomEditor({
               disabled={disabled}
               onClick={() => set({ [t.key]: !active } as Partial<CustomFeatures>)}
               className={cn(
-                'flex items-start gap-2.5 border p-2.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-                active ? 'border-[var(--ember)]/45 bg-[var(--ember)]/[0.07]' : 'border-border/70 bg-background/25 active:bg-accent/40',
+                'flex items-start gap-2.5 rounded-xl border p-3 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40',
+                active ? 'border-foreground/20 bg-accent' : 'border-border/70 bg-card/50 active:bg-accent/50',
                 disabled && 'pointer-events-none opacity-50',
               )}
               aria-pressed={active}
             >
-              <span className={cn('mt-0.5 inline-flex size-7 shrink-0 items-center justify-center border', active ? 'border-[var(--ember)]/35 text-[var(--ember)]' : 'border-border/70 text-muted-foreground')}>
+              <span className={cn('mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg border', active ? 'border-foreground/15 bg-background text-foreground' : 'border-border/70 bg-background/60 text-muted-foreground')}>
                 {t.icon}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2 text-[13px] font-medium">
                   {t.title}
-                  <span className={cn('relative h-4 w-7 rounded-full transition-colors', active ? 'bg-primary' : 'bg-input')}>
-                    <span className={cn('absolute top-0.5 size-3 rounded-full bg-background transition-transform dark:bg-foreground', active ? 'translate-x-3.5' : 'translate-x-0.5')} />
+                  <span className={cn('relative h-4 w-7 shrink-0 rounded-full transition-colors', active ? 'bg-primary' : 'bg-input dark:bg-input/80')}>
+                    <span className={cn('absolute top-0.5 size-3 rounded-full transition-transform', active ? 'translate-x-3.5 bg-background dark:bg-primary-foreground' : 'translate-x-0.5 bg-background dark:bg-foreground')} />
                   </span>
                 </span>
                 <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">{t.desc}</span>
@@ -687,8 +687,8 @@ export function ConfigForm({
     <div className={cn(sectionLayout === 'rail' && !single && 'wide:grid wide:grid-cols-[150px_minmax(0,1fr)] wide:items-start wide:gap-4')}>
       {/* 分区：横屏左侧竖排导轨，竖屏顶部可横滑的一行；只有单个分区时不重复展示导航 */}
       {!single && <div className={cn(
-        'scrollbar-none -mx-3 flex overflow-x-auto border-y border-border px-3',
-        sectionLayout === 'rail' && 'wide:mx-0 wide:flex-col wide:overflow-visible wide:border-x wide:border-y-0 wide:px-0',
+        'scrollbar-none mb-3 flex gap-1 overflow-x-auto rounded-xl bg-muted/70 p-1',
+        sectionLayout === 'rail' && 'wide:mb-0 wide:flex-col wide:overflow-visible',
       )}>
         {list.map((s) => {
           const on = s.id === current.id
@@ -699,34 +699,28 @@ export function ConfigForm({
               onClick={() => setActive(s.id)}
               aria-current={on}
               className={cn(
-                'press relative flex min-h-11 shrink-0 items-center gap-2 px-3 text-left',
+                'press relative flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-transparent px-3 text-left transition-colors',
                 sectionLayout === 'rail' && 'wide:w-full',
-                on ? 'bg-[#12141a]' : 'active:bg-accent',
+                on ? 'bg-background text-foreground shadow-sm dark:border-input dark:bg-input/30' : 'text-muted-foreground active:bg-accent',
               )}
             >
-              <span className={cn('text-[12.5px] whitespace-nowrap', on ? 'font-medium text-foreground' : 'text-foreground/70')}>{s.title}</span>
-              {on && (
-                <span className={cn(
-                  'absolute inset-x-0 bottom-0 h-[2px] bg-[var(--ember)]',
-                  sectionLayout === 'rail' && 'wide:inset-y-0 wide:right-auto wide:left-0 wide:h-auto wide:w-[2px]',
-                )} />
-              )}
+              <span className={cn('text-[12.5px] whitespace-nowrap', on && 'font-medium')}>{s.title}</span>
             </button>
           )
         })}
       </div>}
 
-      <div className="min-w-0 pt-3 wide:pt-0">
-        <div className="mb-2 flex items-baseline justify-between gap-2">
-          <h3 className="text-[13.5px] font-medium">{current.title}</h3>
+      <div className="min-w-0 rounded-xl bg-card/70 p-3.5 ring-1 ring-foreground/10">
+        <div className="mb-1 flex items-baseline justify-between gap-2">
+          <h3 className="text-sm font-medium">{current.title}</h3>
         </div>
-        <p className="mb-1.5 max-w-[560px] text-[11.5px] leading-relaxed text-muted-foreground/85">{current.description}</p>
+        <p className="mb-1.5 max-w-[560px] text-[11.5px] leading-relaxed text-muted-foreground">{current.description}</p>
         {(() => {
           const rankedCount = current.fields.filter((f) => isRankedKey(f.key)).length
           const localCount = current.fields.length - rankedCount
           return (
-            <p className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] leading-relaxed text-muted-foreground/65">
-              <span className="rounded-[2px] border border-[var(--ember)]/30 bg-[var(--ember)]/[0.05] px-1.5 py-0.5 text-[var(--ember)]/90">平衡评审</span>
+            <p className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] leading-relaxed text-muted-foreground/80">
+              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">平衡评审</span>
               {rankedCount > 0 && (
                 <span>{rankedCount} 项影响平衡（计入指纹{lockRanked ? ' · 本局已锁定' : ' · 对局中锁定'}）</span>
               )}
@@ -735,7 +729,7 @@ export function ConfigForm({
             </p>
           )
         })()}
-        <div className="border-t border-border/60">
+        <div className="border-t border-border/70">
           {current.fields.map((field) => (
             <FieldRow
               key={field.key}
@@ -763,7 +757,7 @@ export function FogPreview({ cfg }: { cfg: MazeConfig }) {
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-3">
         {items.map((it) => (
-          <div key={it.label} className="rounded-[3px] border bg-background/40 p-2.5">
+          <div key={it.label} className="rounded-lg border border-border/70 bg-muted/40 p-2.5">
             <div className="text-[11px] text-muted-foreground">{it.label}</div>
             <div className="mt-0.5 text-sm font-semibold tabular">{it.value}</div>
             <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground/75">{it.hint}</div>

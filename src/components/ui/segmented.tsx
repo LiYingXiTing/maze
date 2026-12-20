@@ -8,8 +8,8 @@ export interface SegmentedOption<T extends string | number> {
 }
 
 /**
- * 分段选择：一条底线上排开的等宽格子，选中项用 1px 边框 + 暖白字表示，
- * 不做滑块胶囊。横屏时保持 44 高，方便拇指直接压。
+ * 分段选择（shadcn/ui Nova Tabs 视觉）：浅灰底槽 + 选中项白色小卡片。
+ * 保留 44 高触控尺寸，横屏缩到 36。
  */
 export function Segmented<T extends string | number>({
   value,
@@ -32,7 +32,7 @@ export function Segmented<T extends string | number>({
     <div
       role="radiogroup"
       aria-label={ariaLabel}
-      className={cn('inline-flex w-fit max-w-full items-stretch gap-px overflow-hidden rounded-[3px] border border-border', disabled && 'opacity-50', className)}
+      className={cn('inline-flex w-fit max-w-full items-stretch gap-1 rounded-lg bg-muted p-[3px]', disabled && 'opacity-50', className)}
     >
       {options.map((opt) => {
         const active = opt.value === value
@@ -45,10 +45,10 @@ export function Segmented<T extends string | number>({
             disabled={disabled}
             onClick={() => onValueChange(opt.value)}
             className={cn(
-              'press flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap border-r border-border/70 font-medium last:border-r-0',
-              size === 'sm' ? 'h-9 px-3 text-xs' : 'h-11 px-3.5 text-[13px]',
+              'press flex flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent font-medium whitespace-nowrap transition-all',
+              size === 'sm' ? 'h-9 px-3 text-xs' : 'h-11 px-3.5 text-[13px] wide:h-9',
               active
-                ? 'bg-primary/10 text-foreground shadow-[inset_0_-2px_0_0_var(--ember)]'
+                ? 'bg-background text-foreground shadow-sm dark:border-input dark:bg-input/30'
                 : 'text-muted-foreground',
             )}
           >

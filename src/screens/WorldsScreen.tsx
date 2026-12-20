@@ -119,8 +119,8 @@ export function WorldsScreen() {
                 <article
                   key={w.id}
                   className={cn(
-                    'press relative flex flex-col overflow-hidden rounded-[3px] border bg-card/70 transition-all duration-200 active:bg-card/80 sm:hover:border-foreground/20 sm:hover:shadow-lg',
-                    isCurrent && 'border-[#f2a65a]/35 shadow-[0_0_0_1px_rgba(242,166,90,0.08),0_18px_50px_-30px_rgba(242,166,90,0.35)]',
+                    'press relative flex flex-col overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10 transition-all duration-200 active:bg-card/80 sm:hover:shadow-md',
+                    isCurrent && 'ring-2 ring-foreground/25',
                   )}
                 >
                   {/* 顶部色板横幅：只放身份标识与操作，不再叠图标 */}
@@ -128,6 +128,7 @@ export function WorldsScreen() {
                     className="relative h-12 shrink-0 overflow-hidden"
                     style={{ background: `linear-gradient(125deg, ${colors.sky} 0%, ${colors.floor} 55%, ${colors.sky} 100%)` }}
                   >
+                    <div className="absolute inset-0 bg-gradient-to-r from-black/35 via-black/10 to-transparent" />
                     <div
                       className="absolute inset-0 opacity-40 sm:transition-transform sm:duration-500 sm:group-hover:scale-105"
                       style={{
@@ -138,7 +139,7 @@ export function WorldsScreen() {
                     />
                     <div className="absolute top-1/2 left-3 flex -translate-y-1/2 items-center gap-1.5">
                       {isCurrent ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#f2a65a] px-2 py-0.5 text-[10px] font-semibold text-[#1a1208] shadow">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[10px] font-semibold text-primary-foreground shadow-sm">
                           <Check className="size-2.5" strokeWidth={3} />当前世界
                         </span>
                       ) : (
@@ -182,7 +183,7 @@ export function WorldsScreen() {
 
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
                       {stats.slice(0, 4).map((s) => (
-                        <span key={s.label} className="rounded-[2px] border border-border/70 bg-background/30 px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                        <span key={s.label} className="rounded-full border border-border/70 bg-muted/50 px-1.5 py-0.5 text-[11px] text-muted-foreground">
                           {s.label} <span className="text-foreground/80">{s.value}</span>
                         </span>
                       ))}
@@ -220,9 +221,9 @@ export function WorldsScreen() {
             <button
               type="button"
               onClick={() => push({ name: 'world-edit' })}
-              className="group press flex min-h-[72px] items-center justify-center gap-3 rounded-[3px] border border-dashed p-4 transition-colors hover:border-foreground/25 hover:bg-accent/25 sm:min-h-[280px] sm:flex-col sm:p-6 sm:text-center"
+              className="group press flex min-h-[72px] items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card/40 p-4 transition-colors hover:border-foreground/25 hover:bg-accent/25 sm:min-h-[280px] sm:flex-col sm:p-6 sm:text-center"
             >
-              <span className="inline-flex size-11 items-center justify-center rounded-[3px] border bg-muted/40 text-muted-foreground transition-colors group-hover:bg-background group-hover:text-foreground">
+              <span className="inline-flex size-11 items-center justify-center rounded-lg border bg-muted/40 text-muted-foreground transition-colors group-hover:bg-background group-hover:text-foreground">
                 <Plus className="size-5" />
               </span>
               <span>
@@ -233,7 +234,7 @@ export function WorldsScreen() {
           </div>
         </>
       )}
-      <div className="mt-5 flex flex-col gap-2 rounded-[3px] border bg-card/50 p-3.5 text-[12px] leading-relaxed text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-5 flex flex-col gap-2 rounded-xl bg-card p-3.5 ring-1 ring-foreground/10 text-[12px] leading-relaxed text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-2.5">
           <Layers className="mt-0.5 size-4 shrink-0 text-foreground/60" />
           <span>
@@ -262,7 +263,7 @@ export function WorldsScreen() {
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="flex w-full items-center justify-center gap-2 rounded-[3px] border border-dashed px-3 py-4 text-[12px] text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-accent/30 hover:text-foreground"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border px-3 py-4 text-[12px] text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-accent/30 hover:text-foreground"
           >
             <FileJson className="size-4" />选择一个世界文件（maze-world-*.json）
           </button>
@@ -273,7 +274,7 @@ export function WorldsScreen() {
             className="scrollbar-thin h-44 resize-none font-mono text-[11px] leading-relaxed"
             spellCheck={false}
           />
-          {importError && <div className="rounded-[2px] border border-red-400/25 bg-red-400/[0.06] px-2.5 py-2 text-[12px] text-red-300">{importError}</div>}
+          {importError && <div className="rounded-md border border-red-400/25 bg-red-400/[0.06] px-2.5 py-2 text-[12px] text-red-300">{importError}</div>}
         </DialogBody>
         <DialogFooter>
           <Button variant="outline" onClick={() => setImportOpen(false)}>取消</Button>

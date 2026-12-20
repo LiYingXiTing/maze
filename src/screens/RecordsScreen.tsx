@@ -6,7 +6,7 @@ import { useApp } from '@/lib/app-context'
 import type { GameRun, ModeId, ScoreLine, SessionMode } from '@/lib/types'
 import { MODES, MODE_ORDER, SESSIONS, summaryStats, fingerprintConfig } from '@/lib/config'
 import { cn, formatDate, formatTime } from '@/lib/utils'
-import { PageShell, SectionTitle, ModeBadge, EmptyState } from '@/components/bits'
+import { PageShell, SectionTitle, ModeBadge, EmptyState, modeVars } from '@/components/bits'
 import { MODE_ICONS } from '@/components/icons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -63,13 +63,13 @@ function pointsText(p: number) {
 function ScoreLines({ lines, total }: { lines: ScoreLine[]; total: number }) {
   const kindStyle: Record<NonNullable<ScoreLine['kind']>, string> = {
     base: 'text-foreground',
-    bonus: 'text-emerald-300',
-    penalty: 'text-red-300',
-    multiplier: 'text-[#f2b06e]',
-    plugin: 'text-violet-300',
+    bonus: 'text-success',
+    penalty: 'text-destructive',
+    multiplier: 'text-brand',
+    plugin: 'text-violet-600 dark:text-violet-300',
   }
   return (
-    <div className="overflow-hidden rounded-[3px] border">
+    <div className="overflow-hidden rounded-lg border">
       <div className="grid grid-cols-[1fr_auto] gap-2 border-b bg-muted/35 px-3 py-2 text-[10px] tracking-wider text-muted-foreground">
         <span>计分项</span><span className="text-right">分值</span>
       </div>
@@ -77,7 +77,7 @@ function ScoreLines({ lines, total }: { lines: ScoreLine[]; total: number }) {
         <div key={i} className="grid grid-cols-[1fr_auto] items-start gap-2 border-b px-3 py-2 text-[12px] last:border-b-0">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5 font-medium">
-              {l.kind === 'plugin' && <Sparkles className="size-3 text-violet-300" />}
+              {l.kind === 'plugin' && <Sparkles className="size-3 text-violet-600 dark:text-violet-300" />}
               {l.label}
               {l.kind === 'penalty' && <Badge variant="destructive" className="h-4 px-1 text-[9px] font-normal">扣分</Badge>}
             </div>
@@ -112,7 +112,7 @@ function StatChips({ run }: { run: GameRun }) {
   if (items.length === 0) return null
   return (
     <div className="flex flex-wrap gap-1.5">
-      {items.map((t) => <span key={t} className="rounded-[2px] border bg-background/40 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">{t}</span>)}
+      {items.map((t) => <span key={t} className="rounded-full border bg-background/40 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">{t}</span>)}
     </div>
   )
 }
@@ -188,7 +188,7 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
           { icon: <Trophy className="size-4" />, label: '全局最高分', value: overall.highest !== null ? overall.highest.toLocaleString() : '—', hint: '仅竞赛模式' },
           { icon: <Activity className="size-4" />, label: '已归档配置', value: String(overall.configs), hint: timedRuns.length ? `最近 ${formatDate(timedRuns[0]?.playedAt ?? Date.now())}` : '尚无记录' },
         ].map((c) => (
-          <div key={c.label} className="min-w-0 rounded-[3px] border bg-card/65 px-2.5 py-2.5">
+          <div key={c.label} className="min-w-0 rounded-xl bg-card p-3 ring-1 ring-foreground/10">
             <div className="truncate text-[10.5px] text-muted-foreground">{c.label}</div>
             <div className="mt-1 truncate text-[17px] leading-tight font-semibold tabular">{c.value}</div>
           </div>
@@ -197,7 +197,7 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
 
       {/* 筛选 */}
       {timedRuns.length > 0 && (<div className="mb-4 flex items-center gap-2">
-        <div className="scrollbar-none inline-flex min-w-0 items-center overflow-x-auto rounded-[3px] bg-muted p-0.5">
+        <div className="scrollbar-none inline-flex min-w-0 items-center gap-1 overflow-x-auto rounded-lg bg-muted p-[3px]">
           {([
             { id: 'all', label: '全部', icon: <Layers className="size-3.5" /> },
             { id: 'time', label: '竞速', icon: <Timer className="size-3.5" /> },
@@ -205,7 +205,7 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
           ] as const).map((t) => (
             <button
               key={t.id} type="button" onClick={() => setSessionFilter(t.id)}
-              className={cn('inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[2px] px-3 text-[12.5px] font-medium transition-colors', sessionFilter === t.id ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground')}
+              className={cn('inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md px-3 text-[12.5px] font-medium transition-all', sessionFilter === t.id ? 'bg-background text-foreground shadow-sm dark:bg-input/30' : 'text-muted-foreground')}
             >
               {t.icon}{t.label}
             </button>
@@ -239,11 +239,11 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
                   key={g.fingerprint}
                   type="button"
                   onClick={() => openGroupDetail(g.fingerprint)}
-                  className="group relative flex flex-col overflow-hidden rounded-[3px] border bg-card/65 text-left transition-all hover:border-foreground/20 hover:bg-card hover:shadow-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="group relative flex flex-col overflow-hidden rounded-2xl bg-card text-left ring-1 ring-foreground/10 transition-all hover:shadow-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 >
-                  <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: m.accent }} />
+                  <span className="absolute inset-y-0 left-0 w-[3px]" style={modeVars(m.accent)} />
                   <div className="flex items-start gap-3 p-4 pl-5">
-                    <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-[3px] border border-white/8" style={{ color: m.accent, background: `color-mix(in srgb, ${m.accent} 10%, transparent)` }}>
+                    <span className="mode-ink inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/70" style={{ ...modeVars(m.accent), background: 'color-mix(in oklab, var(--mode-accent) 10%, transparent)' }}>
                       <Icon className="size-5" />
                     </span>
                     <div className="min-w-0 flex-1">
@@ -262,19 +262,19 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
                   </div>
                   <div className="mx-4 mb-3 flex flex-wrap gap-1.5 border-t border-dashed pt-3">
                     {stats.map((s) => (
-                      <span key={s.label} className="rounded-[2px] bg-muted/55 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">{s.label} <span className="text-foreground/80">{s.value}</span></span>
+                      <span key={s.label} className="rounded-full bg-muted px-2 py-0.5 text-[10.5px] text-muted-foreground">{s.label} <span className="text-foreground/80">{s.value}</span></span>
                     ))}
                   </div>
                   <div className="mt-auto grid grid-cols-3 gap-px border-t bg-border/60">
-                    <div className="bg-card/90 px-3 py-2.5">
+                    <div className="bg-card px-3 py-2.5">
                       <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Clock3 className="size-3" />最佳用时</div>
                       <div className="mt-0.5 text-[15px] font-semibold tabular">{g.bestTime !== null ? formatTime(g.bestTime) : '—'}</div>
                     </div>
-                    <div className="bg-card/90 px-3 py-2.5">
+                    <div className="bg-card px-3 py-2.5">
                       <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Trophy className="size-3" />最高分</div>
                       <div className="mt-0.5 text-[15px] font-semibold tabular">{g.bestScore !== null ? g.bestScore.toLocaleString() : g.sessionMode === 'time' ? '不计分' : '—'}</div>
                     </div>
-                    <div className="bg-card/90 px-3 py-2.5">
+                    <div className="bg-card px-3 py-2.5">
                       <div className="flex items-center gap-1 text-[10px] text-muted-foreground"><Fingerprint className="size-3" />配置指纹</div>
                       <div className="mt-0.5 font-mono text-[12px] text-foreground/75">{g.fingerprint.slice(0, 8)}</div>
                     </div>
@@ -297,7 +297,7 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
         {openGroup && selectedRun && (
           <div className="scrollbar-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
             {/* 配置摘要 */}
-            <div className="rounded-[3px] border bg-background/35 p-3.5">
+            <div className="rounded-xl border border-border/70 bg-muted/30 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <ModeBadge mode={openGroup.mode} showEn />
@@ -305,23 +305,23 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
                 </div>
                 <div className="flex items-center gap-1.5">
                   {[openGroup.cfg.wallColor, openGroup.cfg.floorColor, openGroup.cfg.skyColor].map((c, i) => (
-                    <span key={i} className="size-3 rounded-full border border-white/15" style={{ background: c }} />
+                    <span key={i} className="size-3 rounded-full border border-border" style={{ background: c }} />
                   ))}
                 </div>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <div className="rounded-[3px] border bg-card/60 px-2.5 py-2">
+                <div className="rounded-lg border border-border/70 bg-card px-2.5 py-2">
                   <div className="text-[10px] text-muted-foreground">最佳用时</div>
                   <div className="mt-0.5 text-[16px] font-semibold tabular">{openGroup.bestTime !== null ? formatTime(openGroup.bestTime) : '—'}</div>
                 </div>
-                <div className="rounded-[3px] border bg-card/60 px-2.5 py-2">
+                <div className="rounded-lg border border-border/70 bg-card px-2.5 py-2">
                   <div className="text-[10px] text-muted-foreground">最高分</div>
                   <div className="mt-0.5 text-[16px] font-semibold tabular">{openGroup.bestScore !== null ? openGroup.bestScore.toLocaleString() : '—'}</div>
                 </div>
               </div>
               <div className="mt-2.5 flex flex-wrap gap-1.5">
                 {summaryStats(openGroup.mode, openGroup.cfg).map((s) => (
-                  <span key={s.label} className="rounded-[2px] bg-muted/60 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">{s.label} <span className="text-foreground/80">{s.value}</span></span>
+                  <span key={s.label} className="rounded-full bg-muted px-2 py-0.5 text-[10.5px] text-muted-foreground">{s.label} <span className="text-foreground/80">{s.value}</span></span>
                 ))}
               </div>
               <div className="mt-2.5 border-t border-dashed pt-2 font-mono text-[10px] break-all text-muted-foreground/70">fingerprint · {openGroup.fingerprint}</div>
@@ -342,18 +342,18 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
                     <button
                       key={r.id} type="button" onClick={() => setSelectedRunId(r.id)}
                       className={cn(
-                        'flex w-full items-center gap-2.5 rounded-[3px] border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
-                        active ? 'border-foreground/25 bg-accent/60' : 'border-border/70 bg-background/25 hover:bg-accent/35',
+                        'flex w-full items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40',
+                        active ? 'border-foreground/20 bg-accent shadow-sm' : 'border-border/70 bg-card/60 hover:bg-accent/50',
                       )}
                     >
                       <span className="w-6 shrink-0 text-center font-mono text-[10px] text-muted-foreground">#{openGroup.runs.length - i}</span>
                       {r.status === 'finished'
-                        ? <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
-                        : <XCircle className="size-3.5 shrink-0 text-red-400" />}
+                        ? <CheckCircle2 className="size-3.5 shrink-0 text-success" />
+                        : <XCircle className="size-3.5 shrink-0 text-destructive" />}
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-x-2 text-[12.5px] font-medium">
                           <span className="tabular">{formatTime(r.timeMs)}</span>
-                          {r.score !== undefined && <span className="text-[#f2b06e] tabular">{r.score.toLocaleString()} 分</span>}
+                          {r.score !== undefined && <span className="text-brand tabular">{r.score.toLocaleString()} 分</span>}
                           {isBestTime && <Badge variant="secondary" className="h-4 px-1 text-[9px] font-normal"><Medal className="size-2.5" />最快</Badge>}
                           {isBestScore && openGroup.sessionMode === 'contest' && <Badge variant="secondary" className="h-4 px-1 text-[9px] font-normal"><Trophy className="size-2.5" />最高</Badge>}
                         </span>
@@ -375,14 +375,14 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
                 <span className="font-mono text-[10px] text-muted-foreground/70">seed {selectedRun.seed}</span>
               </div>
               {selectedRun.status === 'failed' ? (
-                <div className="rounded-[3px] border border-red-400/20 bg-red-400/[0.05] p-3">
-                  <div className="flex items-center gap-2 text-[12.5px] font-medium text-red-300"><XCircle className="size-4" />本局未完成{selectedRun.reason ? `：${selectedRun.reason}` : ''}</div>
+                <div className="rounded-lg rounded-lg border border-destructive/25 bg-destructive/10 p-3">
+                  <div className="flex items-center gap-2 text-[12.5px] font-medium text-destructive"><XCircle className="size-4" />本局未完成{selectedRun.reason ? `：${selectedRun.reason}` : ''}</div>
                   <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">失败的对局不计算分数，但会保留在历史中作为尝试记录。用时 {formatTime(selectedRun.timeMs)}。</p>
                 </div>
               ) : openGroup.sessionMode === 'contest' && selectedRun.breakdown ? (
                 <ScoreLines lines={selectedRun.breakdown.lines} total={selectedRun.breakdown.total} />
               ) : (
-                <div className="flex items-center justify-between rounded-[3px] border bg-background/35 px-3 py-3">
+                <div className="flex items-center justify-between rounded-lg border bg-background/35 px-3 py-3">
                   <div>
                     <div className="text-[12px] font-medium">竞速模式 · 仅记录用时</div>
                     <div className="mt-0.5 text-[11px] text-muted-foreground">不计分。切换到竞赛模式后，同样配置会进入另一条计分赛道。</div>
@@ -397,7 +397,7 @@ export function RecordsScreen({ focusFingerprint }: { focusFingerprint?: string 
             </div>
 
             {/* 配置快照 */}
-            <details className="group rounded-[3px] border bg-background/25 px-3 py-2">
+            <details className="group rounded-lg border border-border/70 bg-muted/30 px-3 py-2">
               <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[12px] font-medium text-foreground/80">
                 <ScrollText className="size-3.5" />本局生效的完整配置快照
                 <ChevronRight className="ml-auto size-3.5 transition-transform group-open:rotate-90" />

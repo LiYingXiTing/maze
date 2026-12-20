@@ -4,14 +4,14 @@ import { cn } from '@/lib/utils'
 type Variant = 'default' | 'outline' | 'secondary' | 'ghost' | 'destructive' | 'link'
 type Size = 'default' | 'xs' | 'sm' | 'lg' | 'icon' | 'icon-sm' | 'icon-lg'
 
-/* 三个形状原则：方角 3px、发丝线、无阴影。层级靠填充与描边的差别表达。 */
+/* shadcn/ui Nova：rounded-lg、无阴影、主按钮黑白对比；移动端保留 40–44px 触控高度 */
 const variants: Record<Variant, string> = {
-  default: 'bg-primary text-primary-foreground border border-primary',
-  outline: 'border border-border bg-transparent text-foreground active:bg-accent',
-  secondary: 'border border-transparent bg-secondary text-secondary-foreground',
-  ghost: 'border border-transparent text-muted-foreground active:bg-accent active:text-foreground',
-  destructive: 'border border-destructive/45 bg-destructive/10 text-destructive active:bg-destructive/20',
-  link: 'border border-transparent px-0 text-foreground underline decoration-border underline-offset-4',
+  default: 'border border-transparent bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80',
+  outline: 'border border-border bg-background text-foreground hover:bg-muted dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
+  secondary: 'border border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80',
+  ghost: 'border border-transparent text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted/50',
+  destructive: 'border border-transparent bg-destructive/10 text-destructive hover:bg-destructive/20 dark:bg-destructive/20',
+  link: 'border border-transparent px-0 text-primary underline-offset-4 hover:underline',
 }
 
 const sizes: Record<Size, string> = {
@@ -35,8 +35,9 @@ export function Button({ className, variant = 'default', size = 'default', type 
       type={type}
       data-slot="button"
       className={cn(
-        'press inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-[3px] font-medium outline-none',
-        'disabled:pointer-events-none disabled:opacity-40',
+        'press inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-lg font-medium outline-none',
+        'transition-all focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        'disabled:pointer-events-none disabled:opacity-45',
         '[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*=size-])]:size-4',
         variants[variant],
         sizes[size],

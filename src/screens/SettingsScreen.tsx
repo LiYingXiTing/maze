@@ -1,7 +1,7 @@
 import * as React from 'react'
 import {
-  ArrowDownToLine, BookOpen, Clock3, Database, Gauge, Info, Keyboard, MousePointer2, Palette,
-  RotateCcw, RotateCw, Server, Settings2, ShieldCheck, Sparkles, Trash2, Trophy, UserRound, Wifi, ZoomIn, Eye, SlidersHorizontal,
+  ArrowDownToLine, BookOpen, Clock3, Database, Gauge, Info, Keyboard, Monitor, Moon, MousePointer2, Palette,
+  RotateCcw, RotateCw, Server, Settings2, ShieldCheck, Sparkles, Sun, Trash2, Trophy, UserRound, Wifi, ZoomIn, Eye, SlidersHorizontal, Check,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { useNet } from '@/lib/net'
@@ -11,6 +11,7 @@ import {
 } from '@/lib/config'
 import { cn } from '@/lib/utils'
 import { defaultUiSettings, downloadJson, exportWorldBundle } from '@/lib/storage'
+import { DAY_START_HOUR, NIGHT_START_HOUR, useThemePreference } from '@/lib/theme'
 import { PageShell } from '@/components/bits'
 import { ConfigForm } from '@/components/ConfigForm'
 import { Button } from '@/components/ui/button'
@@ -20,7 +21,7 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ConfirmDialog } from '@/components/ui/overlay'
 import { useToast } from '@/components/ui/toast'
-import type { ControlConfig, InterfaceConfig, MazeConfig, VisualConfig } from '@/lib/types'
+import type { ControlConfig, InterfaceConfig, MazeConfig, ThemePreference, VisualConfig } from '@/lib/types'
 
 type SettingsTab = 'general' | 'visual' | 'control' | 'interface'
 
@@ -36,6 +37,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
   const [clearRunsOpen, setClearRunsOpen] = React.useState(false)
   const [resetUiOpen, setResetUiOpen] = React.useState(false)
   const [resetPlayerOpen, setResetPlayerOpen] = React.useState(false)
+  const resolvedTheme = useThemePreference(ui.theme)
 
   const updateField = (key: keyof MazeConfig, value: unknown) => {
     const cat = categoryOfKey(key)
@@ -58,7 +60,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
   }
 
   const tabs: { id: SettingsTab; icon: React.ComponentType<{ className?: string }>; label: string; sub: string }[] = [
-    { id: 'general', icon: Settings2, label: '通用与界面', sub: '背景 · 联机 · 数据' },
+    { id: 'general', icon: Settings2, label: '通用与界面', sub: '主题 · 背景 · 联机 · 数据' },
     { id: 'visual', icon: Eye, label: '视觉', sub: '配色 · 视野 · 摇晃 · 双指缩放' },
     { id: 'control', icon: SlidersHorizontal, label: '控制', sub: '灵敏度 · 疾跑' },
     { id: 'interface', icon: Gauge, label: '界面与小地图', sub: '准心 · 小地图 · 实体显示' },
@@ -74,7 +76,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
     >
       <div className="wide:grid wide:grid-cols-[180px_minmax(0,1fr)] wide:items-start wide:gap-4">
         <div className="wide:sticky wide:top-0">
-          <div className="flex w-full gap-px border border-border bg-border/50 wide:flex-col">
+          <div className="grid w-full grid-cols-2 gap-1 rounded-xl bg-muted/70 p-1 wide:flex wide:flex-col">
             {tabs.map((t) => {
               const active = tab === t.id
               return (
@@ -82,31 +84,81 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={cn('press relative flex min-h-11 flex-1 items-center gap-2 px-3 py-2.5 text-left wide:w-full', active ? 'bg-[#12141a]' : 'bg-background active:bg-accent')}
+                  className={cn(
+                    'press relative flex min-h-11 flex-1 items-center gap-2 rounded-lg border border-transparent px-2.5 py-2 text-left transition-all wide:w-full',
+                    active ? 'bg-background shadow-sm dark:border-input dark:bg-input/30' : 'text-muted-foreground active:bg-accent',
+                  )}
                 >
-                  <t.icon className={cn('size-4 shrink-0', active ? 'text-[var(--ember)]' : 'text-muted-foreground/60')} />
+                  <t.icon className={cn('size-4 shrink-0', active ? 'text-foreground' : 'text-muted-foreground/70')} />
                   <span className="min-w-0 flex-1">
-                    <span className={cn('block text-[13px] leading-tight', active ? 'font-medium' : 'text-foreground/70')}>{t.label}</span>
-                    <span className="mt-0.5 hidden truncate text-[10px] text-muted-foreground/70 wide:block">{t.sub}</span>
+                    <span className={cn('block text-[13px] leading-tight whitespace-nowrap', active ? 'font-medium text-foreground' : 'text-foreground/75')}>{t.label}</span>
+                    <span className="mt-0.5 hidden truncate text-[10px] text-muted-foreground wide:block">{t.sub}</span>
                   </span>
-                  {active && <span className="absolute inset-y-0 left-0 w-[2px] bg-[var(--ember)]" />}
                 </button>
               )
             })}
           </div>
           <div className="mt-2 hidden flex-col gap-1 text-[10.5px] text-muted-foreground wide:flex">
-            <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-[var(--jade)]" />所有修改即时生效并保存</span>
-            <span className="text-muted-foreground/60">影响平衡项计入指纹、对局中锁定 · 其余仅本机实时生效</span>
+            <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-success" />所有修改即时生效并保存</span>
+            <span className="text-muted-foreground/70">影响平衡项计入指纹、对局中锁定 · 其余仅本机实时生效</span>
           </div>
         </div>
 
         <div className="mt-3 min-w-0 wide:mt-0">
           {tab === 'general' && (
             <div className="grid items-start gap-3 wide:grid-cols-2">
+              {/* 外观主题 */}
+              <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10 wide:col-span-2">
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Sun className="size-4 text-brand" />外观主题</h2>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[10.5px] font-medium text-muted-foreground">
+                    <span className={cn('size-1.5 rounded-full', resolvedTheme === 'dark' ? 'bg-indigo-400' : 'bg-amber-400')} />
+                    当前 · {resolvedTheme === 'dark' ? '黑夜' : '白天'}
+                    {ui.theme === 'system' ? ' · 跟随系统' : ui.theme === 'time' ? ' · 跟随时间' : ''}
+                  </span>
+                </div>
+                <p className="mb-3 max-w-[560px] text-[12px] leading-relaxed text-muted-foreground">
+                  界面提供白天与黑夜两套配色。跟随时间会按现实时间自动切换（{DAY_START_HOUR}:00–{NIGHT_START_HOUR}:00 为白天，其余为黑夜）；跟随系统则与设备的浅色 / 深色外观保持一致。
+                </p>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {([
+                    { value: 'system', label: '跟随系统', hint: '同步设备外观', icon: Monitor },
+                    { value: 'light', label: '固定白天', hint: '始终浅色界面', icon: Sun },
+                    { value: 'dark', label: '固定黑夜', hint: '始终深色界面', icon: Moon },
+                    { value: 'time', label: '跟随时间', hint: `${DAY_START_HOUR}–${NIGHT_START_HOUR} 点白天`, icon: Clock3 },
+                  ] as { value: ThemePreference; label: string; hint: string; icon: React.ComponentType<{ className?: string }> }[]).map((t) => {
+                    const active = ui.theme === t.value
+                    return (
+                      <button
+                        key={t.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => updateUi({ theme: t.value })}
+                        className={cn(
+                          'press relative flex min-h-[68px] items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all',
+                          active
+                            ? 'border-foreground/20 bg-accent text-foreground shadow-sm'
+                            : 'border-border/70 bg-card/60 text-foreground/80 hover:bg-accent/50 active:bg-accent',
+                        )}
+                      >
+                        <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg', active ? 'bg-background text-foreground shadow-sm' : 'bg-muted text-muted-foreground')}>
+                          <t.icon className="size-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] leading-tight font-medium">{t.label}</span>
+                          <span className="mt-0.5 block truncate text-[10.5px] text-muted-foreground">{t.hint}</span>
+                        </span>
+                        {active && <Check className="absolute top-2 right-2 size-3.5 text-foreground" strokeWidth={2.5} />}
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+
               {/* 主界面背景 */}
-              <section className="rounded-[3px] border bg-card/65 p-4 wide:col-span-2">
+              <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10 wide:col-span-2">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Palette className="size-4 text-[var(--ember)]" />主界面背景</h2>
+                  <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Palette className="size-4 text-brand" />主界面背景</h2>
                   <Button variant="ghost" className="tap press h-9 shrink-0 px-2 text-[12px] text-muted-foreground" onClick={() => updateUi({ backgroundSpeed: 34, backgroundDirection: 1, backgroundPaused: false, backgroundZoom: 1 })}>
                     <RotateCcw className="size-3.5" />恢复默认
                   </Button>
@@ -115,7 +167,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                   一个没有边界的迷宫：你站在某面墙顶向外瞭望，整座迷宫在地平线上慢慢转。配色取自当前世界的视觉配置，这里控制转速、方向与视野。
                 </p>
                 <div className="grid items-start gap-3 sm:grid-cols-2 wide:grid-cols-3">
-                  <div className="space-y-2 rounded-[3px] bg-background/40 p-3">
+                  <div className="space-y-2 rounded-lg bg-muted/50 p-3">
                     <div className="flex items-center justify-between text-[12px]">
                       <span className="flex items-center gap-1.5 font-medium"><RotateCw className="size-3.5 text-muted-foreground" />旋转速度</span>
                       <span className="text-muted-foreground tabular">{ui.backgroundSpeed} / 100</span>
@@ -123,7 +175,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                     <Slider value={ui.backgroundSpeed} min={0} max={100} step={1} onValueChange={(v) => updateUi({ backgroundSpeed: v })} aria-label="背景旋转速度" />
                     <div className="hidden justify-between text-[10px] text-muted-foreground/60 sm:flex"><span>静止</span><span>缓慢</span><span>快速</span></div>
                   </div>
-                  <div className="space-y-2 rounded-[3px] bg-background/40 p-3">
+                  <div className="space-y-2 rounded-lg bg-muted/50 p-3">
                     <div className="text-[12px] font-medium">旋转方向</div>
                     <Segmented
                       value={ui.backgroundDirection === 1 ? 'cw' : 'ccw'}
@@ -136,7 +188,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                       <Switch checked={ui.backgroundPaused} onCheckedChange={(v) => updateUi({ backgroundPaused: v })} aria-label="暂停背景旋转" />
                     </div>
                   </div>
-                  <div className="space-y-2 rounded-[3px] bg-background/40 p-3">
+                  <div className="space-y-2 rounded-lg bg-muted/50 p-3">
                     <div className="flex items-center justify-between text-[12px]">
                       <span className="flex items-center gap-1.5 font-medium"><ZoomIn className="size-3.5 text-muted-foreground" />背景缩放</span>
                       <span className="text-muted-foreground tabular">{Math.round(ui.backgroundZoom * 100)}%</span>
@@ -148,8 +200,8 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
               </section>
 
               {/* 联机身份 */}
-              <section className="rounded-[3px] border bg-card/65 p-4">
-                <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Wifi className="size-4 text-emerald-300" />联机身份</h2>
+              <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+                <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Wifi className="size-4 text-success" />联机身份</h2>
                 <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">昵称与服务器地址会随邀请一起使用；联机是可选项，不影响单人玩法。</p>
                 <div className="mt-4 grid gap-3">
                   <div className="space-y-1.5">
@@ -165,30 +217,30 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-muted-foreground">
                       <span>留空则自动使用本机地址：<code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-foreground/75">{net.resolvedUrl}</code></span>
                       <span className="inline-flex items-center gap-1.5">
-                        {net.status === 'connected' ? <><span className="size-1.5 rounded-full bg-emerald-400" />已连接服务端</> : net.status === 'connecting' ? '连接中…' : <><span className="size-1.5 rounded-full bg-white/25" />未连接</>}
+                        {net.status === 'connected' ? <><span className="size-1.5 rounded-full bg-success" />已连接服务端</> : net.status === 'connecting' ? '连接中…' : <><span className="size-1.5 rounded-full bg-muted-foreground/40" />未连接</>}
                       </span>
                     </div>
                   </div>
-                  <div className="rounded-[3px] border border-dashed bg-background/25 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                  <div className="rounded-lg border border-dashed bg-background/25 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
                     服务端单独交付在项目的 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">server/</code> 目录：<code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">cd server &amp;&amp; npm install &amp;&amp; npm start</code>，默认监听 <code className="font-mono text-[10px]">8787</code> 端口。
                   </div>
                 </div>
               </section>
 
               {/* 数据管理 */}
-              <section className="rounded-[3px] border bg-card/65 p-4">
-                <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Database className="size-4 text-[#f2a65a]" />数据管理</h2>
+              <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+                <h2 className="flex items-center gap-2 text-[14px] font-semibold"><Database className="size-4 text-brand" />数据管理</h2>
                 <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">所有数据保存在当前浏览器本地。世界配置自包含，可跨设备迁移；历史记录按「影响平衡的配置」指纹归档。</p>
                 <div className="mt-4 grid grid-cols-3 gap-2">
-                  <div className="rounded-[3px] bg-background/40 px-2.5 py-2">
+                  <div className="rounded-lg bg-muted/50 px-2.5 py-2">
                     <div className="text-[10px] text-muted-foreground">世界</div>
                     <div className="mt-0.5 text-[17px] font-semibold tabular">{worlds.length}</div>
                   </div>
-                  <div className="rounded-[3px] bg-background/40 px-2.5 py-2">
+                  <div className="rounded-lg bg-muted/50 px-2.5 py-2">
                     <div className="text-[10px] text-muted-foreground">计时对局</div>
                     <div className="mt-0.5 text-[17px] font-semibold tabular">{runs.length}</div>
                   </div>
-                  <div className="rounded-[3px] bg-background/40 px-2.5 py-2">
+                  <div className="rounded-lg bg-muted/50 px-2.5 py-2">
                     <div className="text-[10px] text-muted-foreground">当前世界</div>
                     <div className="mt-0.5 truncate text-[12px] font-semibold">{app.currentWorld.name}</div>
                   </div>
@@ -197,7 +249,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                   <Button variant="outline" size="sm" onClick={exportBackup}><ArrowDownToLine className="size-3.5" />导出全部数据</Button>
                   <Button variant="outline" size="sm" onClick={() => setResetPlayerOpen(true)}><RotateCcw className="size-3.5" />重置视觉与操控</Button>
                   <Button variant="outline" size="sm" onClick={() => setResetUiOpen(true)}><RotateCcw className="size-3.5" />重置背景偏好</Button>
-                  <Button variant="ghost" size="sm" className="text-red-300/85 hover:bg-red-400/10 hover:text-red-300" disabled={runs.length === 0} onClick={() => setClearRunsOpen(true)}>
+                  <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" disabled={runs.length === 0} onClick={() => setClearRunsOpen(true)}>
                     <Trash2 className="size-3.5" />清空历史记录
                   </Button>
                 </div>
@@ -207,8 +259,8 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
               </section>
 
               {/* 机制速查 */}
-              <section className="rounded-[3px] border bg-card/65 p-4 wide:col-span-2">
-                <h2 className="flex items-center gap-2 text-[14px] font-semibold"><BookOpen className="size-4 text-[#f2a65a]" />机制速查</h2>
+              <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10 wide:col-span-2">
+                <h2 className="flex items-center gap-2 text-[14px] font-semibold"><BookOpen className="size-4 text-brand" />机制速查</h2>
                 <div className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                   {[
                     { icon: <Clock3 className="size-4" />, title: '计时从第一步开始', desc: '只有当你真正离开起点、开始走动时，计时才开始。暂停时不计时。' },
@@ -216,13 +268,13 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                     { icon: <Trophy className="size-4" />, title: '三种对局模式', desc: '娱乐：不计时、不计分、不留档。竞速：只记用时。竞赛：同时记录用时与可追溯的计分明细。' },
                     { icon: <ShieldCheck className="size-4" />, title: '世界是自包含的', desc: '每个世界完整保存自己的世界配置；导出即固定，导入即用。' },
                   ].map((item) => (
-                    <div key={item.title} className="rounded-[3px] border bg-background/30 p-3">
-                      <div className="flex items-center gap-2 text-[12.5px] font-medium"><span className="text-[#f2a65a]">{item.icon}</span>{item.title}</div>
+                    <div key={item.title} className="rounded-lg border border-border/70 bg-muted/40 p-3">
+                      <div className="flex items-center gap-2 text-[12.5px] font-medium"><span className="text-brand">{item.icon}</span>{item.title}</div>
                       <p className="mt-1.5 text-[11.5px] leading-relaxed text-muted-foreground">{item.desc}</p>
                     </div>
                   ))}
                 </div>
-                <div className="mt-3 rounded-[3px] border border-dashed px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                <div className="mt-3 rounded-lg border border-dashed px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
                   <b className="font-medium text-foreground/80">配置是这样分工的：</b>世界配置（生成、迷雾、玩法元素与规则）属于世界；视觉、控制、界面属于玩家本机。但「是否计入一异即分」只由平衡度评审决定，与分类无关：影响平衡的项（生成/迷雾能见度/玩法元素、疾跑倍率与触发、小地图显示与传送等）共同组成指纹并在对局中锁定；不计指纹的项（灵敏度、FOV、双指缩放、配色、视角摇晃、准心、雾气观感等）属个体适配，随时可改、游戏内实时生效。评审流程见仓库 <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">docs/agents/config-balance.md</code>。
                 </div>
               </section>
@@ -232,7 +284,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
           {(tab === 'visual' || tab === 'control' || tab === 'interface') && (
             <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_248px]">
               <div className="min-w-0 space-y-4">
-                <div className="rounded-[3px] border border-dashed bg-card/40 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
+                <div className="rounded-xl border border-dashed border-border bg-card/50 px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">
                   <Info className="mr-1 inline size-3.5 align-[-2px]" />
                   {(() => {
                     const keys = CATEGORY_KEYS[tab]
@@ -254,7 +306,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                 />
               </div>
               <aside className="min-w-0 space-y-3 wide:sticky wide:top-0">
-                <div className="rounded-[3px] border bg-card/65 p-3.5">
+                <div className="rounded-xl bg-card p-3.5 ring-1 ring-foreground/10">
                   <div className="text-[12px] font-medium">当前玩家配置速览</div>
                   <div className="mt-2.5 grid grid-cols-2 gap-2">
                     {[
@@ -266,18 +318,18 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                       { label: '小地图', value: currentConfig.minimapEnabled ? (currentConfig.minimapMode === 'compass' ? `罗盘 ${currentConfig.minimapRadius}` : '全局') : '关闭' },
                       { label: '配色', value: `${currentConfig.wallColor} / ${currentConfig.skyColor}` },
                     ].map((s) => (
-                      <div key={s.label} className="rounded-[3px] border bg-background/30 px-2.5 py-2">
+                      <div key={s.label} className="rounded-lg border border-border/70 bg-muted/40 px-2.5 py-2">
                         <div className="text-[10px] text-muted-foreground">{s.label}</div>
                         <div className="mt-0.5 truncate text-[12px] font-medium">{s.value}</div>
                       </div>
                     ))}
                   </div>
                 </div>
-                <div className="rounded-[3px] border bg-card/65 p-3.5">
+                <div className="rounded-xl bg-card p-3.5 ring-1 ring-foreground/10">
                   <div className="text-[12px] font-medium">当前世界摘要</div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {summaryStatsList.slice(0, 4).map((s) => (
-                      <span key={s.label} className="rounded-[2px] border bg-background/30 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+                      <span key={s.label} className="rounded-full border bg-background/30 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
                         {s.label} <span className="text-foreground/80">{s.value}</span>
                       </span>
                     ))}
@@ -286,7 +338,7 @@ export function SettingsScreen({ initialTab = 'general' }: { initialTab?: Settin
                     世界配置请在世界编辑页修改；准备页也支持「临时调整世界配置」开一局而不写回世界。
                   </p>
                 </div>
-                <div className="rounded-[3px] border border-dashed p-3 text-[11px] leading-relaxed text-muted-foreground">
+                <div className="rounded-xl border border-dashed border-border p-3 text-[11px] leading-relaxed text-muted-foreground">
                   <b className="font-medium text-foreground/80">游戏内也能改：</b>暂停时打开「画面与控制」，或点击游戏顶部的滑杆按钮，即可实时调整不计指纹的本机项；影响平衡的项按开局时配置锁定。
                 </div>
               </aside>

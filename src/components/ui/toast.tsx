@@ -30,10 +30,10 @@ export function useClearToasts() {
 
 const icons: Record<ToastTone, React.ReactNode> = {
   default: <Info className="size-4 text-muted-foreground" />,
-  success: <CheckCircle2 className="size-4 text-[#6cc9a8]" />,
-  warning: <AlertTriangle className="size-4 text-[#e9a257]" />,
-  danger: <XCircle className="size-4 text-[#e0685f]" />,
-  plugin: <Plug className="size-4 text-[#a89cf0]" />,
+  success: <CheckCircle2 className="size-4 text-success" />,
+  warning: <AlertTriangle className="size-4 text-warning" />,
+  danger: <XCircle className="size-4 text-destructive" />,
+  plugin: <Plug className="size-4 text-violet-500 dark:text-violet-300" />,
 }
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -71,16 +71,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div
               key={t.id}
               role="status"
-              className={cn('overlay-toast panel pointer-events-auto flex w-fit max-w-[min(92vw,380px)] items-start gap-2.5 rounded-[4px] px-3 py-2.5 text-sm')}
+              className="overlay-toast pointer-events-auto flex w-fit max-w-[min(92vw,380px)] items-start gap-2.5 rounded-xl bg-popover px-3.5 py-3 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10"
             >
               <span className="mt-0.5 shrink-0">{icons[t.tone]}</span>
               <div className="min-w-0">
                 {t.title && <div className="text-[13px] font-medium">{t.title}</div>}
-                <div className={cn('text-[13px] leading-snug text-foreground/85', t.title && 'mt-0.5 text-muted-foreground')}>{t.message}</div>
+                <div className={cn('text-[13px] leading-snug text-foreground/90', t.title && 'mt-0.5 text-muted-foreground')}>{t.message}</div>
               </div>
               <button
                 onClick={() => remove(t.id)}
-                className="-my-1.5 -mr-1.5 grid size-10 shrink-0 place-items-center rounded-[3px] text-muted-foreground transition-colors active:bg-white/10"
+                className="-my-1.5 -mr-1.5 grid size-10 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent active:bg-accent"
                 aria-label="关闭提示"
               >
                 <span className="block text-base leading-none">×</span>

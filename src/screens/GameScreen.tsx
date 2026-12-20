@@ -17,6 +17,7 @@ import {
 import type { ControlConfig, GameRun, GameStartPayload, InterfaceConfig, MazeConfig, RunStats, ScoreLine, SprintControl, VisualConfig } from '@/lib/types'
 import { MODE_ICONS } from '@/components/icons'
 import { GameMinimap, minimapModeFor } from '@/components/GameMinimap'
+import { modeVars } from '@/components/bits'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/progress'
 import { Sheet, Dialog, DialogHeader, DialogTitle, DialogDescription, DialogBody, DialogFooter } from '@/components/ui/overlay'
@@ -408,20 +409,20 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const sanityTone = !snap?.overlap
     ? null
     : snap.overlap.sanity < 30
-      ? { border: 'border-red-400/40', text: 'text-red-200', bar: 'bg-red-400' }
+      ? { border: 'border-destructive/40', text: 'text-destructive', bar: 'bg-destructive' }
       : snap.overlap.sanity < 60
-        ? { border: 'border-amber-300/35', text: 'text-amber-100', bar: 'bg-amber-300' }
-        : { border: 'border-violet-300/30', text: 'text-violet-100', bar: 'bg-violet-300' }
+        ? { border: 'border-warning/40', text: 'text-warning', bar: 'bg-warning' }
+        : { border: 'border-violet-500/35', text: 'text-violet-600 dark:text-violet-200', bar: 'bg-violet-500' }
 
   if (fatalError) {
     return (
-      <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#090a0d] p-6 text-white">
-        <div className="w-full max-w-sm rounded-[4px] border border-white/10 bg-white/[0.04] p-6 text-center">
-          <div className="mx-auto mb-4 grid size-12 place-items-center rounded-[4px] bg-red-500/15 text-red-300">
+      <div className="fixed inset-0 z-30 flex items-center justify-center bg-background p-6 text-foreground">
+        <div className="w-full max-w-sm rounded-2xl bg-card p-6 text-center ring-1 ring-foreground/10">
+          <div className="mx-auto mb-4 grid size-12 place-items-center rounded-xl bg-destructive/15 text-destructive">
             <Eye className="size-6" />
           </div>
           <h2 className="text-lg font-semibold">无法进入这个世界</h2>
-          <p className="mt-2 text-sm leading-relaxed text-white/60">
+          <p className="mt-2 text-sm leading-relaxed text-foreground/60">
             3D 场景初始化失败：{fatalError}。请确认浏览器已启用 WebGL 与硬件加速，然后重试。
           </p>
           <Button className="mt-5 w-full" onClick={() => pop()}>返回准备页</Button>
@@ -431,7 +432,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   }
 
   return (
-    <div className="maze-game fixed inset-0 z-30 overflow-hidden bg-black text-white select-none">
+    <div className="maze-game fixed inset-0 z-30 overflow-hidden bg-black text-foreground select-none">
       <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full touch-none" aria-label="迷宫场景" />
 
       {/* 氛围叠加层 */}
@@ -443,7 +444,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       {/* 准心（本机显示项，不计指纹，可随时开关） */}
       {cfg.crosshairEnabled && !paused && !result && (
         <div data-crosshair="" aria-hidden="true" className="pointer-events-none absolute inset-0 z-[6] grid place-items-center">
-          <svg viewBox="0 0 28 28" className="size-8 text-white/90 drop-shadow-[0_0_2px_rgba(0,0,0,0.95)]">
+          <svg viewBox="0 0 28 28" className="size-8 text-foreground/90 drop-shadow-[0_0_2px_rgba(0,0,0,0.95)]">
             {/* 深色描边打底，亮墙与暗墙上都清晰 */}
             <circle cx="14" cy="14" r="2.2" fill="#000" fillOpacity="0.5" />
             <path d="M14 3v6.5M14 18.5V25M3 14h6.5M18.5 14H25" stroke="#000" strokeOpacity="0.5" strokeWidth="3" strokeLinecap="round" />
@@ -458,14 +459,14 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
           {/* 主信息：世界 / 玩法 / 计时 / 得分 */}
           <div className="flex max-w-full flex-wrap items-center gap-2">
-            <div className="glass-strong flex items-center gap-2.5 rounded-[4px] border border-white/10 py-2 pr-3.5 pl-2.5 shadow-xl">
-              <span className="grid size-9 shrink-0 place-items-center rounded-[3px]" style={{ background: `${modeMeta.accent}24`, color: modeMeta.accent }}>
+            <div className="glass-strong flex items-center gap-2.5 rounded-xl border border-border py-2 pr-3.5 pl-2.5 shadow-xl">
+              <span className="mode-ink grid size-9 shrink-0 place-items-center rounded-lg" style={{ ...modeVars(modeMeta.accent), background: 'color-mix(in oklab, var(--mode-accent) 16%, transparent)' }}>
                 <ModeIcon className="size-[18px]" />
               </span>
               <div className="min-w-0">
-                <div className="flex max-w-[150px] items-center gap-1 text-[11px] leading-none text-white/55">
+                <div className="flex max-w-[150px] items-center gap-1 text-[11px] leading-none text-foreground/55">
                   <span className="truncate">{payload.worldName}</span>
-                  <span className="shrink-0 text-white/25">·</span>
+                  <span className="shrink-0 text-foreground/25">·</span>
                   <span className="shrink-0">{modeMeta.name}</span>
                 </div>
                 <div className="mt-1 flex items-center gap-2">
@@ -473,21 +474,21 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                     <>
                       <span className="font-mono text-[22px] leading-none font-semibold tracking-tight tabular-nums">{formatTime(timeMs)}</span>
                       {snap && snap.timeMs <= 0 && (
-                        <span className="text-[10px] leading-none whitespace-nowrap text-white/45">走一步开始</span>
+                        <span className="text-[10px] leading-none whitespace-nowrap text-foreground/45">走一步开始</span>
                       )}
                     </>
                   ) : (
-                    <span className="text-sm leading-none font-medium text-white/75">不计时 · 不记录</span>
+                    <span className="text-sm leading-none font-medium text-foreground/75">不计时 · 不记录</span>
                   )}
                 </div>
               </div>
             </div>
             {sessionMeta.scored && (
-              <div className="glass-strong flex items-center gap-2 rounded-[4px] border border-amber-300/20 px-3 py-2 shadow-xl">
-                <Trophy className="size-4 shrink-0 text-amber-300" />
+              <div className="glass-strong flex items-center gap-2 rounded-xl border border-brand/25 px-3 py-2 shadow-xl">
+                <Trophy className="size-4 shrink-0 text-brand" />
                 <div>
-                  <div className="text-[10px] leading-none text-white/45">得分</div>
-                  <div className="mt-0.5 font-mono text-base leading-none font-semibold text-amber-200 tabular-nums">{snap?.liveScore.total ?? 0}</div>
+                  <div className="text-[10px] leading-none text-foreground/45">得分</div>
+                  <div className="mt-0.5 font-mono text-base leading-none font-semibold text-brand tabular-nums">{snap?.liveScore.total ?? 0}</div>
                 </div>
               </div>
             )}
@@ -496,14 +497,14 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
           {/* 状态标签 */}
           {snap && snap.started && (
             <div className="flex max-w-full flex-wrap items-center gap-1.5">
-              <div className="glass flex items-center gap-2 rounded-[2px] border border-white/12 py-1 pr-2 pl-2.5">
-                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10 sm:w-28">
+              <div className="glass flex items-center gap-2 rounded-full border border-border py-1 pr-2 pl-2.5">
+                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-foreground/10 sm:w-28">
                   <div
                     className="h-full rounded-full transition-[width] duration-200 ease-out"
                     style={{ width: `${Math.round(clamp(progress, 0, 1) * 100)}%`, background: modeMeta.accent }}
                   />
                 </div>
-                <span className="w-8 text-right font-mono text-[10px] leading-none text-white/55 tabular-nums">{Math.round(clamp(progress, 0, 1) * 100)}%</span>
+                <span className="w-8 text-right font-mono text-[10px] leading-none text-foreground/55 tabular-nums">{Math.round(clamp(progress, 0, 1) * 100)}%</span>
               </div>
               {snap.layerCount > 1 && (
                 <Chip icon={<Layers className="size-3" />} tone="sky">第 {snap.layerIndex + 1} / {snap.layerCount} 层</Chip>
@@ -528,10 +529,10 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               {snap.armor > 0 && <Chip icon={<Shield className="size-3" />} tone="emerald">护甲 ×{snap.armor}</Chip>}
               {snap.pickaxes > 0 && <Chip icon={<Pickaxe className="size-3" />} tone="amber">镐子 ×{snap.pickaxes}</Chip>}
               {snap.overlap && sanityTone && (
-                <span className={cn('panel flex items-center gap-1.5 rounded-[2px] border-white/12 px-2 py-0.5 text-[11px] leading-none whitespace-nowrap', sanityTone.border, sanityTone.text)}>
+                <span className={cn('panel flex items-center gap-1.5 rounded-full border-border px-2 py-0.5 text-[11px] leading-none whitespace-nowrap', sanityTone.border, sanityTone.text)}>
                   <Gauge className="size-3" />
                   <span>相位 {'ABCDE'[snap.overlap.dominant] ?? 'A'} · 理智 {Math.round(snap.overlap.sanity)}</span>
-                  <span className="h-1.5 w-10 overflow-hidden rounded-full bg-white/10">
+                  <span className="h-1.5 w-10 overflow-hidden rounded-full bg-foreground/10">
                     <span className={cn('block h-full rounded-full transition-[width] duration-300', sanityTone.bar)} style={{ width: `${clamp(snap.overlap.sanity, 0, 100)}%` }} />
                   </span>
                 </span>
@@ -548,12 +549,12 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               {snap.effects.map((e) => (
                 <div
                   key={e.id}
-                  className="glass-strong flex items-center gap-1.5 rounded-[2px] border py-1 pr-2 pl-1.5 text-[11px] leading-none"
+                  className="glass-strong flex items-center gap-1.5 rounded-full border py-1 pr-2 pl-1.5 text-[11px] leading-none"
                   style={{ borderColor: `${e.color}55`, background: `${e.color}1a` }}
                 >
                   <span className="grid size-5 place-items-center rounded-full text-[11px] font-bold" style={{ background: `${e.color}33`, color: e.color }}>{e.symbol}</span>
-                  <span className="text-white/85">{e.name}</span>
-                  <span className="font-mono text-[10px] text-white/50 tabular-nums">{e.remaining >= 900 ? '∞' : `${Math.ceil(e.remaining)}s`}</span>
+                  <span className="text-foreground/85">{e.name}</span>
+                  <span className="font-mono text-[10px] text-foreground/50 tabular-nums">{e.remaining >= 900 ? '∞' : `${Math.ceil(e.remaining)}s`}</span>
                 </div>
               ))}
             </div>
@@ -564,8 +565,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
         <div className="flex shrink-0 flex-col items-end gap-3">
           <div className="pointer-events-auto flex items-center gap-2">
             {online && (
-              <div className="glass-strong hidden items-center gap-1.5 rounded-[4px] border border-white/10 px-3 py-2 text-[11px] text-white/70 sm:flex">
-                <Users className="size-3.5 text-sky-300" />房间 {payload.roomCode} · {payload.players ?? 1} 人
+              <div className="glass-strong hidden items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-[11px] text-foreground/70 sm:flex">
+                <Users className="size-3.5 text-sky-600 dark:text-sky-300" />房间 {payload.roomCode} · {payload.players ?? 1} 人
               </div>
             )}
             <button
@@ -573,7 +574,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               {...pressProps(openInGameSettings)}
               aria-label="画面与控制"
               title="画面与控制"
-              className="glass-strong grid size-11 touch-none place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
+              className="glass-strong grid size-11 touch-none place-items-center rounded-xl border border-border text-foreground/85 shadow-xl transition hover:bg-accent active:scale-95"
             >
               <SlidersHorizontal className="size-[18px]" />
             </button>
@@ -582,7 +583,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               {...pressProps(pauseGame)}
               aria-label="暂停"
               title="暂停 (Esc)"
-              className="glass-strong grid size-11 touch-none place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
+              className="glass-strong grid size-11 touch-none place-items-center rounded-xl border border-border text-foreground/85 shadow-xl transition hover:bg-accent active:scale-95"
             >
               <Pause className="size-5" />
             </button>
@@ -591,8 +592,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
             <div className="pointer-events-auto relative">
               <div
                 className={cn(
-                  'relative overflow-hidden border border-white/15 bg-black/40 shadow-2xl backdrop-blur-md',
-                  miniMode === 'compass' ? 'size-24 rounded-full lg:size-36 lg:size-40' : 'size-28 rounded-[4px] lg:size-40 lg:size-44',
+                  'relative overflow-hidden border border-border bg-zinc-950/80 shadow-xl backdrop-blur-md',
+                  miniMode === 'compass' ? 'size-24 rounded-full lg:size-36 lg:size-40' : 'size-28 rounded-xl lg:size-40 lg:size-44',
                 )}
               >
                 <GameMinimap
@@ -605,7 +606,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               </div>
               <div
                 className={cn(
-                  'glass pointer-events-none absolute left-1/2 hidden -translate-x-1/2 rounded-full border border-white/10 px-2 py-0.5 text-[9px] leading-3 tracking-wide whitespace-nowrap text-white/60 sm:block',
+                  'glass pointer-events-none absolute left-1/2 hidden -translate-x-1/2 rounded-full border border-border px-2 py-0.5 text-[9px] leading-3 tracking-wide whitespace-nowrap text-foreground/60 sm:block',
                   miniMode === 'compass' ? '-bottom-2' : 'bottom-1.5',
                 )}
               >
@@ -614,7 +615,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   : cfg.minimapExploredOnly ? '全局 · 仅已探索' : '全局'}
               </div>
               {miniTeleportable && !result && (
-                <span className="pointer-events-none absolute -top-1.5 -left-1.5 grid size-5 place-items-center rounded-full border border-black/30 bg-amber-300 text-black shadow">
+                <span className="pointer-events-none absolute -top-1.5 -left-1.5 grid size-5 place-items-center rounded-full border border-background/40 bg-brand text-brand-foreground shadow">
                   <MapPin className="size-3" />
                 </span>
               )}
@@ -626,8 +627,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       {/* 开场提示 */}
       {showIntro && snap && !paused && !result && (
         <div className="pointer-events-none absolute top-1/2 left-1/2 z-10 w-full max-w-[min(92vw,520px)] -translate-x-1/2 -translate-y-1/2 px-4">
-          <div className="animate-fade-up mx-auto flex w-fit items-center gap-2 rounded-[2px] border border-white/12 bg-black/55 px-3.5 py-2 text-center text-[12px] leading-relaxed text-white/75 backdrop-blur-md">
-            {features.sixDof ? <RotateCw className="size-3.5 shrink-0 text-white/50" /> : <Compass className="size-3.5 shrink-0 text-white/50" />}
+          <div className="animate-fade-up mx-auto flex w-fit items-center gap-2 rounded-full border border-border bg-popover/85 px-4 py-2 text-center text-[12px] leading-relaxed text-foreground/80 shadow-sm backdrop-blur-md">
+            {features.sixDof ? <RotateCw className="size-3.5 shrink-0 text-foreground/50" /> : <Compass className="size-3.5 shrink-0 text-foreground/50" />}
             <span className="game-touch-only text-balance">
               按住左侧区域拖动移动 · 滑动画面环顾四周 · {sessionMeta.timed ? '迈出第一步后开始计时' : '慢慢走，不赶时间'}
             </span>
@@ -649,20 +650,20 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       />
 
       {/* ---------------------------- 桌面提示 ---------------------------- */}
-      <div className="game-desktop-only pointer-events-none absolute bottom-4 left-4 z-10 items-center gap-1.5 rounded-full border border-white/10 bg-black/35 px-3 py-1.5 text-[11px] whitespace-nowrap text-white/55 backdrop-blur-md">
-        <Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd><span className="text-white/35">移动</span>
-        <span className="mx-0.5 text-white/15">·</span>
+      <div className="game-desktop-only pointer-events-none absolute bottom-4 left-4 z-10 items-center gap-1.5 rounded-full border border-border bg-popover/75 px-3 py-1.5 text-[11px] whitespace-nowrap text-foreground/65 backdrop-blur-md">
+        <Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd><span className="text-foreground/35">移动</span>
+        <span className="mx-0.5 text-foreground/15">·</span>
         <span>拖动视角</span>
-        <span className="mx-0.5 text-white/15">·</span>
-        <Kbd>Shift</Kbd><span className="text-white/35">疾跑</span>
-        {features.overlap && (<><span className="mx-0.5 text-white/15">·</span><Kbd>R</Kbd><span className="text-white/35">共鸣</span></>)}
-        <span className="mx-0.5 text-white/15">·</span>
-        <Kbd>Esc</Kbd><span className="text-white/35">暂停</span>
+        <span className="mx-0.5 text-foreground/15">·</span>
+        <Kbd>Shift</Kbd><span className="text-foreground/35">疾跑</span>
+        {features.overlap && (<><span className="mx-0.5 text-foreground/15">·</span><Kbd>R</Kbd><span className="text-foreground/35">共鸣</span></>)}
+        <span className="mx-0.5 text-foreground/15">·</span>
+        <Kbd>Esc</Kbd><span className="text-foreground/35">暂停</span>
       </div>
 
       {/* ---------------------------- 操作栏（移动端拇指区：底部居中，不占右下角视角区） ---------------------------- */}
       <div className="pointer-events-none absolute inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 flex justify-center px-2">
-        <div ref={dockRef} className="glass-strong pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-[10px] border border-white/10 p-1.5 shadow-2xl">
+        <div ref={dockRef} className="glass-strong pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-border p-1.5 shadow-2xl">
           {features.sixDof && (
             <>
               <RollButton label="向左翻滚 (Z)" short="左倾" onHold={(v) => engineRef.current?.setRollInput(v ? -1 : 0)}>
@@ -713,22 +714,22 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               type="button"
               {...pressProps(() => engineRef.current?.interact())}
               aria-label="交互 (E)"
-              className="pointer-events-auto relative flex h-[52px] min-w-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border border-white/30 bg-white/15 px-2.5 text-white shadow-lg transition active:scale-95"
+              className="pointer-events-auto relative flex h-[52px] min-w-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-xl border border-foreground/20 bg-foreground/10 px-2.5 text-foreground shadow-lg backdrop-blur-md transition active:scale-95"
             >
               {snap.nearLadder ? (
                 <>
                   {snap.nearLadder.dir === 'up' ? <ChevronUp className="size-5" /> : <ArrowDown className="size-5" />}
-                  <span className="text-[10px] leading-none font-medium whitespace-nowrap text-white/90">
+                  <span className="text-[10px] leading-none font-medium whitespace-nowrap text-foreground/90">
                     {snap.nearLadder.dir === 'up' ? '上行' : '下行'} · {snap.nearLadder.toLayer + 1} 层
                   </span>
                 </>
               ) : (
                 <>
                   <Pickaxe className="size-5" />
-                  <span className="text-[10px] leading-none font-medium text-white/90">镐子 ×{snap.pickaxes}</span>
+                  <span className="text-[10px] leading-none font-medium text-foreground/90">镐子 ×{snap.pickaxes}</span>
                 </>
               )}
-              <span className="game-desktop-only absolute -top-1.5 -left-1.5 rounded-[2px] border border-white/15 bg-black/70 px-1 font-mono text-[9px] leading-4 text-white/60">E</span>
+              <span className="game-desktop-only absolute -top-1.5 -left-1.5 rounded-md border border-border bg-popover px-1 font-mono text-[9px] leading-4 text-muted-foreground">E</span>
             </button>
           )}
         </div>
@@ -736,23 +737,23 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
 
       {/* ------------------------------ 暂停 ------------------------------ */}
       {paused && !result && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/55 p-4 backdrop-blur-md">
-          <div className="animate-fade-up w-full max-w-md overflow-hidden rounded-[4px] border border-white/10 bg-[#121317]/95 shadow-2xl">
-            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-popover/85 p-4 backdrop-blur-md">
+          <div className="animate-fade-up w-full max-w-md overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/10">
+            <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
               <div className="flex items-center gap-3">
-                <span className="grid size-10 place-items-center rounded-[3px]" style={{ background: `${modeMeta.accent}22`, color: modeMeta.accent }}>
+                <span className="mode-ink grid size-10 place-items-center rounded-lg" style={{ ...modeVars(modeMeta.accent), background: 'color-mix(in oklab, var(--mode-accent) 16%, transparent)' }}>
                   <Pause className="size-5" />
                 </span>
                 <div>
                   <div className="text-base font-semibold tracking-tight">已暂停</div>
-                  <div className="mt-0.5 text-xs text-white/50">{payload.worldName} · {modeMeta.name} · {sessionMeta.name}</div>
+                  <div className="mt-0.5 text-xs text-foreground/50">{payload.worldName} · {modeMeta.name} · {sessionMeta.name}</div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={resumeGame}
                 aria-label="继续游戏"
-                className="grid size-9 place-items-center rounded-[3px] text-white/60 transition hover:bg-white/10 hover:text-white"
+                className="grid size-9 place-items-center rounded-lg text-foreground/60 transition hover:bg-accent hover:text-foreground"
               >
                 <X className="size-5" />
               </button>
@@ -783,13 +784,13 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                 <button
                   type="button"
                   onClick={() => { setHelpOpen(false); setSettingsOpen((v) => !v) }}
-                  className="mt-1 flex w-full items-center justify-between rounded-[3px] border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-left text-sm text-white/75 transition hover:bg-white/[0.06]"
+                  className="mt-1 flex w-full items-center justify-between rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-left text-sm text-foreground/75 transition hover:bg-accent"
                 >
-                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-white/50" />画面与控制<span className="text-[11px] text-white/40">本机项实时生效 · 平衡项开局锁定</span></span>
-                  <ChevronUp className={cn('size-4 text-white/40 transition-transform', !settingsOpen && 'rotate-180')} />
+                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-foreground/50" />画面与控制<span className="text-[11px] text-foreground/40">本机项实时生效 · 平衡项开局锁定</span></span>
+                  <ChevronUp className={cn('size-4 text-foreground/40 transition-transform', !settingsOpen && 'rotate-180')} />
                 </button>
                 {settingsOpen && (
-                  <div className="rounded-[3px] border border-white/10 bg-black/25 p-2.5">
+                  <div className="rounded-lg border border-border bg-muted/30 p-2.5">
                     <div className="mb-2 grid grid-cols-3 gap-1.5">
                       {([
                         ['visual', '视觉', VISUAL_SECTIONS, 'visual'],
@@ -801,13 +802,13 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                           type="button"
                           onClick={() => setSettingsTab(id)}
                           aria-pressed={settingsTab === id}
-                          className={cn('press h-9 rounded-[3px] border text-[12px]', settingsTab === id ? 'border-[var(--ember)]/60 bg-[var(--ember)]/15 font-medium text-[var(--ember)]' : 'border-white/10 bg-white/[0.04] text-white/65')}
+                          className={cn('press h-9 rounded-lg border text-[12px] transition-colors', settingsTab === id ? 'border-foreground/20 bg-accent font-medium text-foreground' : 'border-border/70 bg-card/60 text-muted-foreground hover:bg-accent/60')}
                         >
                           {label}
                         </button>
                       ))}
                     </div>
-                    <div className="scrollbar-thin max-h-[46dvh] overflow-y-auto rounded-[3px] border border-white/10 bg-background/85 p-3 text-foreground">
+                    <div className="scrollbar-thin max-h-[46dvh] overflow-y-auto rounded-xl border border-border bg-background/80 p-2.5 text-foreground">
                       <ConfigForm
                         key={settingsTab}
                         mode={mode}
@@ -821,20 +822,20 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                         lockRanked
                       />
                     </div>
-                    <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">本机项（灵敏度、FOV、双指缩放、配色、视角摇晃、准心等）立即保存并生效，不改变本局指纹；影响平衡的项（疾跑、小地图等）按开局配置锁定，需在开局前于设置或准备页调整；世界配置的临时调整请在准备页「临时调整」中进行。</p>
+                    <p className="mt-2 text-[10.5px] leading-relaxed text-foreground/45">本机项（灵敏度、FOV、双指缩放、配色、视角摇晃、准心等）立即保存并生效，不改变本局指纹；影响平衡的项（疾跑、小地图等）按开局配置锁定，需在开局前于设置或准备页调整；世界配置的临时调整请在准备页「临时调整」中进行。</p>
                   </div>
                 )}
                 <button
                   type="button"
                   onClick={() => { setSettingsOpen(false); setHelpOpen((v) => !v) }}
-                  className="flex w-full items-center justify-between rounded-[3px] border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-left text-sm text-white/75 transition hover:bg-white/[0.06]"
+                  className="flex w-full items-center justify-between rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-left text-sm text-foreground/75 transition hover:bg-accent"
                 >
-                  <span className="flex items-center gap-2"><Keyboard className="size-4 text-white/50" />操作说明</span>
-                  <ChevronUp className={cn('size-4 text-white/40 transition-transform', !helpOpen && 'rotate-180')} />
+                  <span className="flex items-center gap-2"><Keyboard className="size-4 text-foreground/50" />操作说明</span>
+                  <ChevronUp className={cn('size-4 text-foreground/40 transition-transform', !helpOpen && 'rotate-180')} />
                 </button>
                 {helpOpen && <ControlsHelp features={features} cfg={cfg} online={online} />}
               </div>
-              <p className="mt-4 text-center text-[11px] leading-relaxed text-white/35">
+              <p className="mt-4 text-center text-[11px] leading-relaxed text-foreground/35">
                 退出后本局进度不会保留{sessionMeta.timed ? '，也不会记录成绩' : ''}。「重开一局」会换一张新迷宫，配置不变。
               </p>
             </div>
@@ -850,25 +851,25 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
         const newBestScore = showScore && (prevBest.score === null || result.score > prevBest.score)
         const chips = statChips(result.stats, features)
         return (
-          <div className="absolute inset-0 z-40 overflow-y-auto bg-black/70 backdrop-blur-md">
+          <div className="absolute inset-0 z-40 overflow-y-auto bg-popover/90 backdrop-blur-md">
             <div className="flex min-h-full items-center justify-center p-4 py-8">
-              <div className="animate-fade-up w-full max-w-lg overflow-hidden rounded-[4px] border border-white/10 bg-[#111216]/95 shadow-2xl">
-                <div className="relative overflow-hidden border-b border-white/10 px-5 pt-5 pb-4">
+              <div className="animate-fade-up w-full max-w-lg overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/10">
+                <div className="relative overflow-hidden border-b border-border px-5 pt-5 pb-4">
                   <div
                     className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full opacity-25 blur-3xl"
                     style={{ background: success ? modeMeta.accent : '#ef4444' }}
                   />
                   <div className="relative flex items-start gap-3">
-                    <span className={cn('grid size-11 shrink-0 place-items-center rounded-[4px]', success ? 'bg-amber-300/15 text-amber-200' : 'bg-red-500/15 text-red-300')}>
+                    <span className={cn('grid size-11 shrink-0 place-items-center rounded-xl', success ? 'bg-brand/15 text-brand' : 'bg-destructive/15 text-destructive')}>
                       {success ? <Trophy className="size-5" /> : <Ghost className="size-5" />}
                     </span>
                     <div className="min-w-0">
                       <div className="text-lg leading-tight font-semibold tracking-tight">{success ? '走出迷宫' : '倒在了回廊里'}</div>
-                      <div className="mt-1 text-xs leading-relaxed text-white/50">
+                      <div className="mt-1 text-xs leading-relaxed text-foreground/50">
                         {payload.worldName} · {modeMeta.name} · {sessionMeta.name}{online ? ` · 联机 ${payload.players ?? 1} 人` : ''}
                       </div>
                       {!success && result.reason && (
-                        <div className="mt-2 rounded-[3px] border border-red-400/20 bg-red-500/10 px-2.5 py-1.5 text-xs leading-relaxed text-red-200">
+                        <div className="mt-2 rounded-lg border border-destructive/25 bg-destructive/10 px-2.5 py-1.5 text-xs leading-relaxed text-destructive">
                           {result.reason}
                         </div>
                       )}
@@ -879,40 +880,40 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                 <div className="scrollbar-thin max-h-[60dvh] overflow-y-auto p-5">
                   <div className={cn('grid gap-2', showScore ? 'grid-cols-2' : 'grid-cols-1')}>
                     {sessionMeta.timed && (
-                      <div className="relative rounded-[3px] border border-white/10 bg-white/[0.04] px-4 py-3">
-                        <div className="flex items-center justify-between gap-2 text-[10px] tracking-wide text-white/40">
+                      <div className="relative rounded-lg border border-border bg-muted/50 px-4 py-3">
+                        <div className="flex items-center justify-between gap-2 text-[10px] tracking-wide text-foreground/40">
                           <span>{success ? '通关用时' : '坚持用时'}</span>
                           {newBestTime && (
-                            <span className="flex items-center gap-0.5 rounded-full bg-amber-300/15 px-1.5 py-0.5 font-medium whitespace-nowrap text-amber-200">
+                            <span className="flex items-center gap-0.5 rounded-full bg-brand/15 px-1.5 py-0.5 font-medium whitespace-nowrap text-brand">
                               <Star className="size-2.5" />新纪录
                             </span>
                           )}
                         </div>
-                        <div className="mt-1 font-mono text-3xl leading-none font-semibold tracking-tight text-white tabular-nums">{formatTime(result.timeMs)}</div>
+                        <div className="mt-1 font-mono text-3xl leading-none font-semibold tracking-tight text-foreground tabular-nums">{formatTime(result.timeMs)}</div>
                       </div>
                     )}
                     {showScore && (
-                      <div className="relative rounded-[3px] border border-amber-300/20 bg-amber-300/[0.06] px-4 py-3">
-                        <div className="flex items-center justify-between gap-2 text-[10px] tracking-wide text-amber-200/60">
+                      <div className="relative rounded-lg border border-brand/25 bg-brand/[0.08] px-4 py-3">
+                        <div className="flex items-center justify-between gap-2 text-[10px] tracking-wide text-brand/60">
                           <span>最终得分</span>
                           {newBestScore && (
-                            <span className="flex items-center gap-0.5 rounded-full bg-amber-300/15 px-1.5 py-0.5 font-medium whitespace-nowrap text-amber-200">
+                            <span className="flex items-center gap-0.5 rounded-full bg-brand/15 px-1.5 py-0.5 font-medium whitespace-nowrap text-brand">
                               <Star className="size-2.5" />新纪录
                             </span>
                           )}
                         </div>
-                        <div className="mt-1 font-mono text-3xl leading-none font-semibold tracking-tight text-amber-200 tabular-nums">{result.score}</div>
+                        <div className="mt-1 font-mono text-3xl leading-none font-semibold tracking-tight text-brand tabular-nums">{result.score}</div>
                       </div>
                     )}
                   </div>
 
                   {sessionMode === 'casual' && (
-                    <div className="rounded-[3px] border border-white/10 bg-white/[0.03] px-4 py-3 text-xs leading-relaxed text-white/55">
+                    <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs leading-relaxed text-foreground/55">
                       娱乐模式不计时、不计分，也不会写入历史记录。想留下成绩，可以在准备页切换到竞速或竞赛模式。
                     </div>
                   )}
                   {sessionMode === 'time' && (
-                    <p className="mt-2 text-[11px] leading-relaxed text-white/40">
+                    <p className="mt-2 text-[11px] leading-relaxed text-foreground/40">
                       {success
                         ? '竞速模式只记录用时。每次完成或失败都会按本局影响平衡的配置与指纹归档，可在「历史记录」中回看。'
                         : '竞速模式只记录用时，本局未完成——失败记录同样会归档，但不计入最佳用时。'}
@@ -922,16 +923,16 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   {showScore && result.breakdown.lines.length > 0 && (
                     <div className="mt-4">
                       <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="text-xs font-medium tracking-wide text-white/60">计分明细</span>
-                        <span className="text-[11px] text-white/35">抵达 + 用时 + 玩法 + 环境系数</span>
+                        <span className="text-xs font-medium tracking-wide text-foreground/60">计分明细</span>
+                        <span className="text-[11px] text-foreground/35">抵达 + 用时 + 玩法 + 环境系数</span>
                       </div>
-                      <div className="overflow-hidden rounded-[3px] border border-white/10">
+                      <div className="overflow-hidden rounded-lg border border-border">
                         {result.breakdown.lines.map((line, i) => (
                           <ScoreRow key={`${line.label}-${i}`} line={line} />
                         ))}
-                        <div className="flex items-center justify-between gap-3 border-t border-white/10 bg-white/[0.04] px-3 py-2.5">
-                          <span className="text-sm font-semibold text-white/85">总分</span>
-                          <span className="font-mono text-base font-semibold text-amber-200 tabular-nums">{result.breakdown.total}</span>
+                        <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/50 px-3 py-2.5">
+                          <span className="text-sm font-semibold text-foreground/85">总分</span>
+                          <span className="font-mono text-base font-semibold text-brand tabular-nums">{result.breakdown.total}</span>
                         </div>
                       </div>
                     </div>
@@ -940,13 +941,13 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   {chips.length > 0 && (
                     <div className="mt-4 flex flex-wrap gap-1.5">
                       {chips.map((c) => (
-                        <span key={c} className="rounded-[3px] border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-white/65">{c}</span>
+                        <span key={c} className="rounded-lg border border-border bg-muted/50 px-2.5 py-1 text-[11px] text-foreground/65">{c}</span>
                       ))}
                     </div>
                   )}
                 </div>
 
-                <div className="flex flex-col gap-2 border-t border-white/10 bg-white/[0.02] p-4 sm:flex-row">
+                <div className="flex flex-col gap-2 border-t border-border bg-muted/30 p-4 sm:flex-row">
                   {!online && (
                     <Button className="h-11 flex-1" onClick={() => onRetry()}>
                       <RefreshCw className="size-4" />再走一局 · 新种子
@@ -957,7 +958,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   </Button>
                 </div>
                 {online && (
-                  <p className="px-4 pb-4 text-center text-[11px] leading-relaxed text-white/35">
+                  <p className="px-4 pb-4 text-center text-[11px] leading-relaxed text-foreground/35">
                     {sessionMode === 'casual' ? '娱乐模式不记录成绩。' : '本局成绩已按配置指纹记录。'}回到房间后，房主可以再次开始下一局。
                   </p>
                 )}
@@ -983,9 +984,9 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
             const blocked = !!aimed && !aimedMark && erased > 0 && erased >= limit
             return (
               <>
-                <div className={cn('rounded-[3px] border px-3.5 py-3', aimed ? 'border-emerald-400/25 bg-emerald-400/[0.06]' : 'border-border bg-muted/40')}>
+                <div className={cn('rounded-xl border px-3.5 py-3', aimed ? 'border-success/30 bg-success/[0.08]' : 'border-border bg-muted/40')}>
                   <div className="flex items-center gap-2 text-sm">
-                    {aimed ? <Target className="size-4 text-emerald-300" /> : <Eye className="size-4 text-muted-foreground" />}
+                    {aimed ? <Target className="size-4 text-success" /> : <Eye className="size-4 text-muted-foreground" />}
                     <span className={aimed ? 'text-foreground' : 'text-muted-foreground'}>
                       {aimed ? `已对准墙面 · 格子 (${aimed.wx}, ${aimed.wz})` : '还没有对准墙面'}
                     </span>
@@ -1015,9 +1016,9 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                         aria-label={`符号 ${s}`}
                         aria-pressed={symbol === s}
                         className={cn(
-                          'grid aspect-square place-items-center rounded-[3px] border text-sm font-semibold transition',
+                          'grid aspect-square place-items-center rounded-lg border text-sm font-semibold transition',
                           symbol === s
-                            ? 'border-amber-300/70 bg-amber-300/20 text-amber-100 shadow-[0_0_0_1px_rgba(252,211,77,0.25)]'
+                            ? 'border-foreground/30 bg-accent text-foreground shadow-sm'
                             : 'border-border bg-muted/40 text-foreground/80 hover:bg-accent',
                         )}
                       >
@@ -1036,7 +1037,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   </Button>
                 </div>
 
-                <div className="mt-4 rounded-[3px] border border-border bg-muted/30 px-3.5 py-3">
+                <div className="mt-4 rounded-lg border border-border bg-muted/30 px-3.5 py-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="text-xs leading-relaxed text-muted-foreground">
                       {!cfg.waypointTeleportEnabled
@@ -1079,15 +1080,15 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                     key={t.key}
                     type="button"
                     onClick={() => { engineRef.current?.teleportToWaypoint(t); setWpOpen(false) }}
-                    className="flex w-full items-center gap-3 rounded-[3px] border border-border bg-muted/30 px-3 py-2.5 text-left transition hover:bg-accent"
+                    className="flex w-full items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition hover:bg-accent"
                   >
-                    <span className="grid size-9 shrink-0 place-items-center rounded-[3px] bg-amber-300/20 text-base font-bold text-amber-200">{t.symbol}</span>
+                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-brand/15 text-base font-bold text-brand">{t.symbol}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm text-foreground">格子 ({t.openX}, {t.openZ})</span>
                       <span className="mt-0.5 block text-[11px] text-muted-foreground">墙面 ({t.wx}, {t.wz})</span>
                     </span>
                     <span className="shrink-0 font-mono text-xs text-muted-foreground">{dist.toFixed(1)} 格外</span>
-                    <MapPin className="size-4 shrink-0 text-amber-300" />
+                    <MapPin className="size-4 shrink-0 text-brand" />
                   </button>
                 )
               })}
@@ -1096,7 +1097,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               </p>
             </div>
           ) : (
-            <div className="rounded-[3px] border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
               附近没有可以抵达的相同路标。
             </div>
           )}
@@ -1121,9 +1122,9 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                     key={rp.id}
                     type="button"
                     onClick={() => { if (engineRef.current?.teleportToPlayer(rp.id)) setPlayersOpen(false) }}
-                    className="flex w-full items-center gap-3 rounded-[3px] border border-border bg-muted/30 px-3 py-2.5 text-left transition hover:bg-accent"
+                    className="flex w-full items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-left transition hover:bg-accent"
                   >
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sky-400/15 text-[13px] font-semibold text-sky-200">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-sky-500/15 text-[13px] font-semibold text-sky-700 dark:text-sky-200">
                       {(rp.name || '旅').slice(0, 1)}
                     </span>
                     <span className="min-w-0 flex-1">
@@ -1132,7 +1133,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                         {samePlace ? `同层 · ${dist.toFixed(1)} 格外` : `第 ${rp.layer + 1} 层 · 第 ${rp.stage + 1} 段（不在同一处）`}
                       </span>
                     </span>
-                    <Users className="size-4 shrink-0 text-sky-300" />
+                    <Users className="size-4 shrink-0 text-sky-600 dark:text-sky-300" />
                   </button>
                 )
               })}
@@ -1141,7 +1142,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               </p>
             </div>
           ) : (
-            <div className="rounded-[3px] border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
               当前没有可以传送的同行者。
             </div>
           )}
@@ -1151,12 +1152,12 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       {/* ------------------------------ 定点传送 ------------------------------ */}
       <Dialog open={telePick} onClose={() => setTelePick(false)} className="max-w-[430px]">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><MapPin className="size-4 text-amber-300" />定点传送</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><MapPin className="size-4 text-brand" />定点传送</DialogTitle>
           <DialogDescription>在地图上选择一处<strong className="font-medium text-foreground/80">已经探索过</strong>的可通行格子，立即传送过去。追猎者不会因此停下。</DialogDescription>
         </DialogHeader>
         <DialogBody>
           {snap && (
-            <div className="mx-auto my-2 aspect-square w-full max-w-[330px] overflow-hidden rounded-[4px] border border-border bg-[#0a0b0f] shadow-inner">
+            <div className="mx-auto my-2 aspect-square w-full max-w-[330px] overflow-hidden rounded-xl border border-border bg-[#0a0b0f] shadow-inner">
               <GameMinimap snap={snap} cfg={cfg} pickMode onPick={handleTeleFixedPick} onReject={rejectPick} className="size-full" />
             </div>
           )}
@@ -1181,13 +1182,13 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
 /* ------------------------------------------------------------------ */
 
 const CHIP_TONES = {
-  neutral: 'border-white/10 text-white/75',
-  amber: 'border-amber-300/25 text-amber-100',
-  red: 'border-red-400/30 text-red-200',
-  rose: 'border-rose-400/25 text-rose-100',
-  emerald: 'border-emerald-400/25 text-emerald-100',
-  sky: 'border-sky-400/25 text-sky-100',
-  violet: 'border-violet-400/25 text-violet-100',
+  neutral: 'border-border text-foreground/75',
+  amber: 'border-brand/35 text-brand',
+  red: 'border-destructive/35 text-destructive',
+  rose: 'border-rose-500/35 text-rose-700 dark:border-rose-400/30 dark:text-rose-100',
+  emerald: 'border-success/35 text-success',
+  sky: 'border-sky-500/35 text-sky-700 dark:border-sky-400/30 dark:text-sky-100',
+  violet: 'border-violet-500/35 text-violet-700 dark:border-violet-400/30 dark:text-violet-100',
 } as const
 
 function Chip({ icon, children, tone = 'neutral', pulse }: {
@@ -1197,7 +1198,7 @@ function Chip({ icon, children, tone = 'neutral', pulse }: {
   pulse?: boolean
 }) {
   return (
-    <span className={cn('panel flex items-center gap-1.5 rounded-[2px] border-white/12 px-2 py-0.5 text-[11px] leading-none whitespace-nowrap', CHIP_TONES[tone], pulse && 'animate-pulse')}>
+    <span className={cn('panel flex items-center gap-1.5 rounded-full border-border px-2 py-0.5 text-[11px] leading-none whitespace-nowrap', CHIP_TONES[tone], pulse && 'animate-pulse')}>
       {icon}
       {children}
     </span>
@@ -1206,9 +1207,9 @@ function Chip({ icon, children, tone = 'neutral', pulse }: {
 
 function StatTile({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="rounded-[3px] border border-white/10 bg-white/[0.03] px-3 py-2.5">
-      <div className="text-[10px] tracking-wide text-white/40">{label}</div>
-      <div className="mt-1 truncate font-mono text-sm font-semibold text-white/90 tabular-nums">{value}</div>
+    <div className="rounded-lg border border-border bg-muted/40 px-3 py-2.5">
+      <div className="text-[10px] tracking-wide text-foreground/40">{label}</div>
+      <div className="mt-1 truncate font-mono text-sm font-semibold text-foreground/90 tabular-nums">{value}</div>
     </div>
   )
 }
@@ -1231,14 +1232,14 @@ function RoundBtn({ children, label, short, onClick, active, badge, disabled }: 
       disabled={disabled}
       {...pressProps(onClick, disabled)}
       className={cn(
-        'pointer-events-auto relative flex size-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
-        active ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80',
+        'pointer-events-auto relative flex size-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-xl border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
+        active ? 'border-brand/50 bg-brand/20 text-brand' : 'border-border bg-popover/70 text-foreground/85',
       )}
     >
       {children}
       {short && <span className="text-[10px] leading-none opacity-75">{short}</span>}
       {badge !== undefined && (
-        <span className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full border border-black/40 bg-amber-300 px-1 font-mono text-[10px] leading-none font-bold text-black">
+        <span className="pointer-events-none absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full border border-background/60 bg-brand px-1 font-mono text-[10px] leading-none font-bold text-brand-foreground">
           {badge}
         </span>
       )}
@@ -1273,8 +1274,8 @@ function RollButton({ label, short, children, onHold }: {
       onPointerCancel={() => set(false)}
       onLostPointerCapture={() => { if (down) set(false) }}
       className={cn(
-        'pointer-events-auto flex size-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border shadow-lg backdrop-blur-md transition active:scale-95',
-        down ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80',
+        'pointer-events-auto flex size-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-xl border shadow-lg backdrop-blur-md transition active:scale-95',
+        down ? 'border-brand/50 bg-brand/20 text-brand' : 'border-border bg-popover/70 text-foreground/85',
       )}
     >
       {children}
@@ -1406,8 +1407,8 @@ function TouchJoystick({ disabled, sprintControl, onChange, onRelease, onSprint 
           className={cn(
             'pointer-events-none fixed z-20 grid size-[38px] place-items-center rounded-full border transition-colors',
             joy.sprint
-              ? 'border-amber-300/80 bg-amber-300/35 text-amber-100 shadow-[0_0_18px_rgba(252,211,77,0.55)]'
-              : 'border-white/30 bg-black/40 text-white/60 backdrop-blur-md',
+              ? 'border-brand/70 bg-brand/30 text-brand shadow-[0_0_18px_rgba(245,180,90,0.45)]'
+              : 'border-border bg-popover/70 text-foreground/60 backdrop-blur-md',
           )}
           style={{ left: orbX, top: orbY, transform: 'translate(-50%, -50%)' }}
         >
@@ -1422,19 +1423,19 @@ function TouchJoystick({ disabled, sprintControl, onChange, onRelease, onSprint 
           style={{ left: joy.ox, top: joy.oy, transform: 'translate(-50%, -50%)' }}
         >
           <div className={cn(
-            'absolute inset-0 rounded-full border bg-black/35 shadow-2xl backdrop-blur-md',
-            joy.sprint ? 'border-amber-300/50' : 'border-white/20',
+            'absolute inset-0 rounded-full border bg-popover/75 shadow-2xl backdrop-blur-md',
+            joy.sprint ? 'border-brand/50' : 'border-border',
           )} />
-          <div className="absolute inset-3 rounded-full border border-white/10" />
-          <div className="absolute top-1/2 left-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/25" />
+          <div className="absolute inset-3 rounded-full border border-border" />
+          <div className="absolute top-1/2 left-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground/25" />
           <div
             className={cn(
               'absolute top-1/2 left-1/2 grid size-12 place-items-center rounded-full border shadow-lg backdrop-blur-sm',
-              joy.sprint ? 'border-amber-300/70 bg-amber-300/35' : 'border-white/35 bg-white/25',
+              joy.sprint ? 'border-brand/60 bg-brand/30' : 'border-border bg-foreground/25',
             )}
             style={{ transform: `translate(calc(-50% + ${joy.kx}px), calc(-50% + ${joy.ky}px))` }}
           >
-            <span className="size-3 rounded-full bg-white/75" />
+            <span className="size-3 rounded-full bg-foreground/70" />
           </div>
         </div>
       )}
@@ -1471,15 +1472,15 @@ function ControlsHelp({ features, cfg, online }: { features: Features; cfg: Maze
   if (cfg.minimapEnabled && cfg.minimapTeleportEnabled) rows.push(['点击小地图', '传送到所选的可通行格子'])
   rows.push([<span><Kbd>Esc</Kbd></span>, '暂停 / 继续'])
   return (
-    <div className="mt-2 space-y-2 rounded-[3px] border border-white/10 bg-white/[0.02] p-3">
+    <div className="mt-2 space-y-2 rounded-lg border border-border bg-muted/30 p-3">
       {rows.map(([k, v], i) => (
         <div key={i} className="flex items-start justify-between gap-3 text-xs">
-          <span className="flex shrink-0 flex-wrap items-center gap-1 text-white/75">{k}</span>
-          <span className="text-right leading-relaxed text-white/45">{v}</span>
+          <span className="flex shrink-0 flex-wrap items-center gap-1 text-foreground/75">{k}</span>
+          <span className="text-right leading-relaxed text-foreground/45">{v}</span>
         </div>
       ))}
       {online && (
-        <p className="border-t border-white/10 pt-2 text-[11px] leading-relaxed text-white/40">
+        <p className="border-t border-border pt-2 text-[11px] leading-relaxed text-foreground/40">
           联机对局：同一房间的玩家用同一个种子进入同一座迷宫，各自计时；走过的豆子与道具会在彼此的世界里消失。
         </p>
       )}
@@ -1490,22 +1491,22 @@ function ControlsHelp({ features, cfg, online }: { features: Features; cfg: Maze
 function ScoreRow({ line }: { line: ScoreLine }) {
   const negative = line.kind === 'penalty' || line.points < 0
   const color = negative
-    ? 'text-red-300'
+    ? 'text-destructive'
     : line.kind === 'multiplier'
-      ? 'text-[#f2b06e]'
+      ? 'text-brand'
       : line.kind === 'plugin'
-        ? 'text-violet-300'
+        ? 'text-violet-600 dark:text-violet-300'
         : line.kind === 'base'
-          ? 'text-white/85'
+          ? 'text-foreground/85'
           : 'text-emerald-300'
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-3 py-2 last:border-b-0">
+    <div className="flex items-center justify-between gap-3 border-b border-border px-3 py-2 last:border-b-0">
       <div className="min-w-0">
-        <div className="flex items-center gap-1.5 text-[13px] leading-tight text-white/80">
-          {line.kind === 'plugin' && <Sparkles className="size-3 shrink-0 text-violet-300" />}
+        <div className="flex items-center gap-1.5 text-[13px] leading-tight text-foreground/80">
+          {line.kind === 'plugin' && <Sparkles className="size-3 shrink-0 text-violet-600 dark:text-violet-300" />}
           <span className="truncate">{line.label}</span>
         </div>
-        {line.detail && <div className="mt-0.5 truncate text-[11px] leading-snug text-white/35">{line.detail}</div>}
+        {line.detail && <div className="mt-0.5 truncate text-[11px] leading-snug text-foreground/35">{line.detail}</div>}
       </div>
       <div className={cn('shrink-0 font-mono text-sm font-medium tabular-nums', color)}>
         {line.points > 0 ? `+${line.points}` : String(line.points)}

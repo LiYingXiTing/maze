@@ -10,7 +10,7 @@ import {
 import { cn, uid } from '@/lib/utils'
 import { PLUGIN_TEMPLATE, compilePlugins } from '@/lib/plugins'
 import { newWorld } from '@/lib/storage'
-import { PageShell, ModeBadge, WorldIconTile, SectionTitle } from '@/components/bits'
+import { PageShell, ModeBadge, WorldIconTile, SectionTitle, modeVars } from '@/components/bits'
 import { WORLD_ICON_KEYS, WorldGlyph, MODE_ICONS } from '@/components/icons'
 import { ConfigForm } from '@/components/ConfigForm'
 import { Button } from '@/components/ui/button'
@@ -135,7 +135,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
       wide
       actions={
         <>
-          {dirty && <span className="mr-0.5 size-1.5 rounded-full bg-[var(--ember)]" aria-label="有未保存的修改" />}
+          {dirty && <span className="mr-0.5 size-1.5 rounded-full bg-brand" aria-label="有未保存的修改" />}
           <Button size="sm" variant={dirty ? 'default' : 'ghost'} disabled={!dirty} onClick={handleSave} className="press h-10 px-3">
             <Save className="size-4" />{isNew ? '创建' : '保存'}
           </Button>
@@ -147,7 +147,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
           {/* 基本信息 */}
           <section>
             <SectionTitle hint={isNew ? '之后仍可随时回来修改' : undefined}>基本信息</SectionTitle>
-            <div className="grid gap-3 border-t border-border/60 pt-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+            <div className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
               <div className="space-y-3">
                 <div>
                   <Label htmlFor="world-name" className="mb-1.5 text-[12px] text-muted-foreground">世界名称</Label>
@@ -171,15 +171,15 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               </div>
               <div>
                 <Label className="mb-1.5 text-[12px] text-muted-foreground">世界图标</Label>
-                <div className="grid w-fit grid-cols-3 gap-px border border-border/60 bg-border/40">
+                <div className="grid w-fit grid-cols-3 gap-1.5">
                   {WORLD_ICON_KEYS.map((key) => (
                     <button
                       key={key}
                       type="button"
                       onClick={() => setDraft((d) => ({ ...d, icon: key }))}
                       className={cn(
-                        'press grid size-11 place-items-center outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                        draft.icon === key ? 'bg-[#12141a] text-[var(--ember)]' : 'bg-[#0a0b0e] text-muted-foreground/70 active:bg-accent',
+                        'press grid size-11 place-items-center rounded-lg border outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                        draft.icon === key ? 'border-foreground/20 bg-accent text-foreground shadow-sm' : 'border-border/70 bg-card/60 text-muted-foreground active:bg-accent',
                       )}
                       aria-label={`图标 ${key}`}
                       aria-pressed={draft.icon === key}
@@ -191,9 +191,9 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               </div>
             </div>
 
-            <div className="mt-4 border-t pt-4">
+            <div className="mt-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
               <Label className="mb-2 text-[12px] text-muted-foreground">玩法类型</Label>
-              <div className="grid grid-cols-2 gap-px border border-border/60 bg-border/40 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                 {MODE_ORDER.map((id) => {
                   const m = MODES[id]
                   const Icon = MODE_ICONS[id]
@@ -204,17 +204,18 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
                       type="button"
                       onClick={() => changeMode(id)}
                       className={cn(
-                        'press relative flex min-h-12 items-center gap-2 px-2.5 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
-                        active ? 'bg-[#12141a]' : 'bg-[#0a0b0e] active:bg-accent',
+                        'press flex min-h-[52px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                        active ? 'border-foreground/20 bg-accent shadow-sm' : 'border-border/70 bg-card/60 active:bg-accent/60',
                       )}
                       aria-pressed={active}
                     >
-                      <Icon className="size-4 shrink-0" style={{ color: m.accent }} />
+                      <span className={cn('mode-ink grid size-7 shrink-0 place-items-center rounded-lg', active ? 'bg-background shadow-sm' : 'bg-muted/70')} style={modeVars(m.accent)}>
+                        <Icon className="size-4" />
+                      </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[12.5px] font-medium">{m.name}</span>
                         <span className="block truncate text-[10px] text-muted-foreground">{m.tagline}</span>
                       </span>
-                      {active && <span className="absolute inset-y-0 left-0 w-[2px] bg-[var(--ember)]" />}
                     </button>
                   )
                 })}
@@ -244,7 +245,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
 
           {/* 世界插件 */}
           {draft.mode === 'custom' && (
-            <section className="rounded-[3px] border bg-card/65 p-4">
+            <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
               <SectionTitle hint="自定义玩法 = 世界级插件宿主">世界插件</SectionTitle>
               <p className="-mt-1 mb-3 text-[12px] leading-relaxed text-muted-foreground">
                 用一段 JavaScript 扩展这个自定义世界：监听开局、每帧、事件与结算，修改计分，或调用受控的宿主能力。插件随世界一起保存与导出。
@@ -252,8 +253,8 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               {plugins.length > 0 && (
                 <div className="mb-3 space-y-2">
                   {plugins.map((p) => (
-                    <div key={p.id} className="flex items-start gap-2.5 rounded-[3px] border bg-background/35 p-2.5">
-                      <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-[2px] border bg-muted/40 text-violet-300"><Plug className="size-3.5" /></span>
+                    <div key={p.id} className="flex items-start gap-2.5 rounded-lg border border-border/70 bg-muted/40 p-2.5">
+                      <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border bg-muted/40 text-violet-300"><Plug className="size-3.5" /></span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[13px] font-medium">{p.name}</span>
@@ -263,7 +264,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
                         {p.description && <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">{p.description}</p>}
                         <div className="mt-2 flex items-center gap-1.5">
                           <Button variant="outline" size="xs" onClick={() => openEditPlugin(p)}><Code2 className="size-3" />编辑代码</Button>
-                          <Button variant="ghost" size="xs" className="text-muted-foreground hover:text-red-300" onClick={() => setPlugins(plugins.filter((x) => x.id !== p.id))}>
+                          <Button variant="ghost" size="xs" className="text-muted-foreground hover:text-destructive" onClick={() => setPlugins(plugins.filter((x) => x.id !== p.id))}>
                             <Trash2 className="size-3" />移除
                           </Button>
                         </div>
@@ -279,7 +280,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               )}
 
               {editorOpen ? (
-                <div className="rounded-[3px] border bg-background/60 p-3">
+                <div className="rounded-lg border border-border/70 bg-muted/30 p-3">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-[12px] font-medium"><Code2 className="size-3.5" />{editingId ? '编辑插件代码' : '新建插件'}</div>
                     <div className="flex items-center gap-1.5">
@@ -295,7 +296,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
                     aria-label="插件代码"
                   />
                   {pluginError && (
-                    <div className="mt-2 flex items-start gap-2 rounded-[2px] border border-red-400/25 bg-red-400/[0.06] px-2.5 py-2 text-[11.5px] leading-relaxed text-red-300">
+                    <div className="mt-2 flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/10 px-2.5 py-2 text-[11.5px] leading-relaxed text-destructive">
                       <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />{pluginError}
                     </div>
                   )}
@@ -310,7 +311,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
                 <Button variant="outline" size="sm" onClick={openNewPlugin}><Plus className="size-3.5" />添加世界插件</Button>
               )}
 
-              <details className="group mt-3 rounded-[3px] border border-border/70 bg-background/25 px-3 py-2 text-[11.5px] text-muted-foreground">
+              <details className="group mt-3 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-[11.5px] text-muted-foreground">
                 <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-foreground/75">
                   <Info className="size-3.5" />插件接口速览
                   <ChevronDown className="ml-auto size-3.5 transition-transform group-open:rotate-180" />
@@ -327,7 +328,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
 
         {/* 右侧预览 */}
         <aside className="min-w-0 space-y-3 wide:sticky wide:top-0">
-          <div className="overflow-hidden rounded-[3px] border bg-card/70">
+          <div className="overflow-hidden rounded-2xl bg-card ring-1 ring-foreground/10">
             <div
               className="relative h-20 overflow-hidden"
               style={{ background: `linear-gradient(125deg, ${effective.skyColor} 0%, ${effective.floorColor} 55%, ${effective.skyColor} 100%)` }}
@@ -349,7 +350,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               </div>
               <div className="flex items-center gap-2">
                 <h3 className="truncate text-[16px] font-semibold tracking-tight">{draft.name || '未命名世界'}</h3>
-                {dirty && <span className="size-1.5 shrink-0 rounded-full bg-[#f2a65a]" title="有未保存的修改" />}
+                {dirty && <span className="size-1.5 shrink-0 rounded-full bg-brand" title="有未保存的修改" />}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <ModeBadge mode={draft.mode} />
@@ -358,7 +359,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               <p className="mt-2.5 line-clamp-2 min-h-[34px] text-[12px] leading-relaxed text-muted-foreground">
                 {draft.description || '还没有描述。写下一句话，让这个世界有第一印象。'}
               </p>
-              <div className="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-[3px] border bg-border/60">
+              <div className="mt-3.5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border/60">
                 {stats.slice(0, 4).map((s) => (
                   <div key={s.label} className="bg-card px-2.5 py-2">
                     <div className="text-[10px] text-muted-foreground">{s.label}</div>
@@ -369,7 +370,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
               {stats.length > 4 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {stats.slice(4).map((s) => (
-                    <span key={s.label} className="rounded-[2px] bg-muted/60 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
+                    <span key={s.label} className="rounded-md bg-muted/60 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
                       {s.label} <span className="text-foreground/80">{s.value}</span>
                     </span>
                   ))}
@@ -380,7 +381,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
                   配色
                   <span className="ml-1 inline-flex gap-1">
                     {[effective.wallColor, effective.floorColor, effective.skyColor].map((c, i) => (
-                      <span key={i} className="size-3 rounded-full border border-white/15" style={{ background: c }} />
+                      <span key={i} className="size-3 rounded-full border border-border" style={{ background: c }} />
                     ))}
                   </span>
                 </span>
@@ -389,7 +390,7 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
             </div>
           </div>
 
-          <div className="rounded-[3px] border bg-card/65 p-3.5">
+          <div className="rounded-xl bg-card p-3.5 ring-1 ring-foreground/10">
             <div className="text-[12px] font-medium">世界配置与玩家配置</div>
             <div className="mt-2 space-y-2 text-[11.5px] leading-relaxed text-muted-foreground">
               <p>本页编辑的是这个世界的完整世界配置：生成、算法参数、迷雾、玩法元素与规则。它只属于这个世界。</p>
@@ -401,11 +402,11 @@ export function WorldEditScreen({ worldId, mode }: { worldId?: string; mode?: Mo
           </div>
 
           {!isNew && (
-            <div className="rounded-[3px] border border-dashed p-3">
+            <div className="rounded-xl border border-dashed border-border p-3">
               <div className="text-[12px] font-medium">存档与操作</div>
               <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">创建于 {new Date(draft.createdAt).toLocaleDateString('zh-CN')} · 上次保存 {new Date(draft.updatedAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
               <div className="mt-2.5 flex flex-wrap gap-2">
-                <Button variant="ghost" size="sm" className="text-red-300/85 hover:bg-red-400/10 hover:text-red-300" onClick={() => setDeleteOpen(true)}>
+                <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => setDeleteOpen(true)}>
                   <Trash2 className="size-3.5" />删除这个世界
                 </Button>
               </div>

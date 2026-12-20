@@ -293,8 +293,8 @@ export function MazeBackdrop({ wallColor, floorColor, skyColor, speed, direction
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
       {/* 顶部一点夜空压强，底部让文字落脚 */}
-      <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#06070a]/70 to-transparent" />
-      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#06070a]/80 via-[#06070a]/30 to-transparent" />
+      <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-background/70 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-background/80 via-background/30 to-transparent" />
     </div>
   )
 }
