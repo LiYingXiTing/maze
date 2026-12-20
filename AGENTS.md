@@ -49,12 +49,13 @@ node server/index.js              # 启动局域网联机服务端（默认 8787
 | `src/lib/config.ts` | 默认配置、旧版迁移、字段校验与区块定义、`combineConfig`、`rankedConfigOf`、`localPlayerFieldsOf`、`applyRankedPlayerSettings`、`fingerprintConfig`（v4）、旧指纹 v2/v3（仅迁移用）、计分与环境系数、玩法元数据。 |
 | `src/lib/storage.ts` | `maze-worlds:v2:*` 读写、v1 迁移、历史对局指纹迁移（v2/v3 → v4）、示例世界、世界导入导出。 |
 | `src/lib/engine.ts` | Three.js 引擎：迷宫构建、碰撞移动、迷雾、疾跑、小地图、传送、插件、联机同步；`applyLiveConfig` 只应用 `LOCAL_KEYS`；画面多点触控（单指环顾 / 双指捏合调 FOV）。 |
-| `src/lib/types.ts` | `WorldConfig / VisualConfig / ControlConfig / InterfaceConfig / PlayerSettings / MazeConfig`、`GameRun`、`GameStartPayload` 等类型。 |
+| `src/lib/types.ts` | `WorldConfig / VisualConfig / ControlConfig / InterfaceConfig / PlayerSettings / MazeConfig`、`GameRun`、`GameStartPayload`、`ThemePreference` 等类型。 |
+| `src/lib/theme.ts` | 主题解析与订阅：`resolveTheme`（`system / light / dark / time`，6:00–18:00 白天）、`applyResolvedTheme`（`html.dark`、`color-scheme`、`theme-color`）、`useThemePreference`（跟随系统 `matchMedia`、跟随时间边界定时与 `visibilitychange` 校正）。`index.html` 首屏内联脚本按同一规则预置 `.dark` 防闪烁。 |
 | `src/lib/net.tsx` | WebSocket 联机客户端、房间与开局负载（`config: finalizeConfig(raw.config)`）。 |
 | `src/components/ConfigForm.tsx` | 配置表单、字段平衡标签（`BalanceTag`）、`lockRanked` 局内锁定、算法参数 / 迷雾 / 逐层 / 自定义编辑器。 |
 | `src/screens/GameScreen.tsx` | 游戏 HUD、实时玩家配置合并、游戏内「画面与控制」面板、结算与成绩归档。 |
 | `src/screens/PlayScreen.tsx` | 准备页：玩法 / 对局模式 / 联机 / 世界摘要 / 「临时调整」世界配置抽屉 / 开局。 |
-| `src/screens/SettingsScreen.tsx` | 设置页：通用与界面、视觉、控制、界面与小地图四页签（即时保存）。 |
+| `src/screens/SettingsScreen.tsx` | 设置页：「通用与界面」（含外观主题四模式）· 视觉 · 控制 · 界面与小地图四页签（即时保存）。主题偏好存于 `maze-worlds:v2:ui.theme`，默认 `system`，不属于配置字段、不影响指纹。 |
 | `src/screens/WorldEditScreen.tsx` / `WorldsScreen.tsx` | 世界编辑（仅世界配置）与世界管理、导入导出。 |
 | `src/screens/HomeScreen.tsx` / `RecordsScreen.tsx` | 首页（背景与最佳成绩）、记录页（按指纹分组）。 |
 | `server/` | 局域网联机服务端与协议说明（`server/README.md`）。 |
