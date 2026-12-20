@@ -1,19 +1,20 @@
 import * as React from 'react'
 import {
   ArrowDown, ChevronUp, Compass, Eraser, Eye, Flag, Gauge, Ghost, Heart, Home, Keyboard, Layers,
-  MapPin, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, Sparkles, Star, Target,
+  MapPin, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, SlidersHorizontal, Sparkles, Star, Target,
   Timer, Trophy, Undo2, Users, X, Zap,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { newSeed, useNet } from '@/lib/net'
-import { MODES, SESSIONS, featuresFor, fingerprintConfig } from '@/lib/config'
+import { MODES, SESSIONS, CONTROL_SECTIONS, INTERFACE_SECTIONS, VISUAL_SECTIONS, applyRankedPlayerSettings, categoryOfKey, combineConfig, featuresFor, fingerprintConfig, isRankedKey, worldConfigOf } from '@/lib/config'
 import { pluginFingerprint } from '@/lib/plugins'
 import { clamp, cn, formatTime, uid } from '@/lib/utils'
+import { ConfigForm } from '@/components/ConfigForm'
 import {
   MARK_SYMBOLS, MazeEngine,
   type EngineAction, type EngineEvent, type EngineResult, type EngineSnapshot, type MapMark,
 } from '@/lib/engine'
-import type { GameRun, GameStartPayload, MazeConfig, RunStats, ScoreLine, SprintControl } from '@/lib/types'
+import type { ControlConfig, GameRun, GameStartPayload, InterfaceConfig, MazeConfig, RunStats, ScoreLine, SprintControl, VisualConfig } from '@/lib/types'
 import { MODE_ICONS } from '@/components/icons'
 import { GameMinimap, minimapModeFor } from '@/components/GameMinimap'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,28 @@ import { Sheet, Dialog, DialogHeader, DialogTitle, DialogDescription, DialogBody
 import { useClearToasts, useToast } from '@/components/ui/toast'
 
 type Features = ReturnType<typeof featuresFor>
+
+/**
+ * 对局内操作按钮的按压处理：
+ * 触屏多点触控下，当一根手指按住摇杆 / 拖动画面时，浏览器不会为第二根手指合成的 tap 派发 click。
+ * 因此所有对局中需要随时可点的按钮都改为在 pointerdown 立即触发；
+ * 鼠标与键盘（click.detail === 0）仍走正常路径，指针产生的后续 click 会被忽略，避免重复触发。
+ */
+function pressProps(onPress?: () => void, disabled?: boolean) {
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (disabled) return
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      if (e.pointerType !== 'mouse') e.preventDefault()
+      e.stopPropagation()
+      onPress?.()
+    },
+    onClick: (e: React.MouseEvent) => {
+      if (disabled) return
+      if (e.detail === 0) onPress?.()
+    },
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /*  entry                                                              */
@@ -44,9 +67,19 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const net = useNet()
   const toast = useToast()
   const clearToasts = useClearToasts()
-  const { addRun, pop, ui, runs: initialRuns } = app
+  const { addRun, pop, runs: initialRuns, playerSettings, updatePlayerSettings } = app
 
-  const cfg = payload.config
+  // 世界配置来自本局负载（含准备页的临时调整）。
+  // 影响平衡的玩家配置（疾跑、小地图等）以开局负载为准（联机时即房主下发的值，保证同局同赛道），对局中锁定；
+  // 仅本机适配 / 观感项（灵敏度、FOV、配色、视角摇晃）实时取自玩家配置，可随时修改。
+  const worldCfg = React.useMemo(() => worldConfigOf(payload.config), [payload.config])
+  const runPlayerSettings = React.useMemo(
+    () => applyRankedPlayerSettings(playerSettings, payload.config),
+    [playerSettings, payload.config],
+  )
+  const cfg = React.useMemo(() => combineConfig(worldCfg, runPlayerSettings), [worldCfg, runPlayerSettings])
+  const cfgRef = React.useRef(cfg)
+  cfgRef.current = cfg
   const mode = payload.mode
   const sessionMode = payload.sessionMode
   const features = React.useMemo(() => featuresFor(mode, cfg), [mode, cfg])
@@ -81,6 +114,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   toastRef.current = toast
   const addRunRef = React.useRef(addRun)
   addRunRef.current = addRun
+  const updatePlayerSettingsRef = React.useRef(updatePlayerSettings)
+  updatePlayerSettingsRef.current = updatePlayerSettings
 
   const [snap, setSnap] = React.useState<EngineSnapshot | null>(null)
   const [result, setResult] = React.useState<EngineResult | null>(null)
@@ -90,6 +125,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const [markOpen, setMarkOpen] = React.useState(false)
   const [wpOpen, setWpOpen] = React.useState(false)
   const [playersOpen, setPlayersOpen] = React.useState(false)
+  const [settingsOpen, setSettingsOpen] = React.useState(false)
+  const [settingsTab, setSettingsTab] = React.useState<'visual' | 'control' | 'interface'>('visual')
   const [telePick, setTelePick] = React.useState(false)
   const [wpTargets, setWpTargets] = React.useState<{ current: MapMark; targets: MapMark[] } | null>(null)
   const [symbol, setSymbol] = React.useState('A')
@@ -99,8 +136,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const savedRef = React.useRef(false)
   const dockRef = React.useRef<HTMLDivElement>(null)
 
-  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, finished: !!result })
-  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, finished: !!result }
+  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, settingsOpen, finished: !!result })
+  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, settingsOpen, finished: !!result }
 
   // 对局中：Toast 抬高到操作栏上方；把操作栏实际高度写给 CSS，按钮换行时也不会遮挡
   React.useEffect(() => {
@@ -150,7 +187,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       engine = new MazeEngine({
         canvas,
         payload,
-        sensitivity: ui.sensitivity,
+        sensitivity: cfg.sensitivity,
         sendNetState: (s) => { netRef.current.sendState({ ...s }) },
         callbacks: {
           onState: (s) => setSnap(s),
@@ -167,7 +204,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               mode: payload.mode,
               sessionMode: payload.sessionMode,
               fingerprint: fp,
-              config: payload.config,
+              config: cfgRef.current,
               seed: payload.seed,
               status: r.success ? 'finished' : 'failed',
               reason: r.reason,
@@ -193,10 +230,11 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               setGlitchTick((n) => n + 1)
             }
           },
+          onFovChange: (fov) => updatePlayerSettingsRef.current({ visual: { fov } }),
           onAction: (a: EngineAction) => {
             const cur = overlayStateRef.current
             if (a === 'pause') {
-              if (cur.paused || cur.finished || cur.markOpen || cur.wpOpen || cur.telePick || cur.helpOpen || cur.playersOpen) return
+              if (cur.paused || cur.finished || cur.markOpen || cur.wpOpen || cur.telePick || cur.helpOpen || cur.playersOpen || cur.settingsOpen) return
               engineRef.current?.setPaused(true)
               setPaused(true)
             } else if (a === 'mark') {
@@ -234,9 +272,23 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // 玩家配置（视觉 / 控制 / 界面）实时应用到引擎
   React.useEffect(() => {
-    engineRef.current?.setSensitivity(ui.sensitivity)
-  }, [ui.sensitivity])
+    engineRef.current?.applyLiveConfig(cfg)
+  }, [cfg])
+  React.useEffect(() => {
+    if (cfg.sprintControl !== 'button' || cfg.sprintMultiplier <= 1) setSprint(false)
+  }, [cfg.sprintControl, cfg.sprintMultiplier])
+  const updateLiveField = React.useCallback((key: keyof MazeConfig, value: unknown) => {
+    if (isRankedKey(key)) {
+      toastRef.current('该项影响平衡，已按开局时的配置锁定；请在开局前于设置或准备页调整', { tone: 'warning' })
+      return
+    }
+    const cat = categoryOfKey(key)
+    if (cat === 'visual') updatePlayerSettings({ visual: { [key]: value } as Partial<VisualConfig> })
+    else if (cat === 'control') updatePlayerSettings({ control: { [key]: value } as Partial<ControlConfig> })
+    else if (cat === 'interface') updatePlayerSettings({ interface: { [key]: value } as Partial<InterfaceConfig> })
+  }, [updatePlayerSettings])
 
   // 联机：同步远端玩家位置 / 远端事件
   React.useEffect(() => {
@@ -300,6 +352,13 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
     engineRef.current?.setPaused(false)
     setPaused(false)
     setHelpOpen(false)
+    setSettingsOpen(false)
+  }
+  const openInGameSettings = () => {
+    engineRef.current?.setPaused(true)
+    setPaused(true)
+    setSettingsTab('visual')
+    setSettingsOpen(true)
   }
   const exitGame = () => {
     pop()
@@ -380,6 +439,19 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/55 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black/50 to-transparent" />
       {glitchTick > 0 && <div key={glitchTick} className="animate-glitch pointer-events-none absolute inset-0 bg-white" />}
+
+      {/* 准心（本机显示项，不计指纹，可随时开关） */}
+      {cfg.crosshairEnabled && !paused && !result && (
+        <div data-crosshair="" aria-hidden="true" className="pointer-events-none absolute inset-0 z-[6] grid place-items-center">
+          <svg viewBox="0 0 28 28" className="size-8 text-white/90 drop-shadow-[0_0_2px_rgba(0,0,0,0.95)]">
+            {/* 深色描边打底，亮墙与暗墙上都清晰 */}
+            <circle cx="14" cy="14" r="2.2" fill="#000" fillOpacity="0.5" />
+            <path d="M14 3v6.5M14 18.5V25M3 14h6.5M18.5 14H25" stroke="#000" strokeOpacity="0.5" strokeWidth="3" strokeLinecap="round" />
+            <circle cx="14" cy="14" r="1.35" fill="currentColor" />
+            <path d="M14 3v6.5M14 18.5V25M3 14h6.5M18.5 14H25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+          </svg>
+        </div>
+      )}
 
       {/* ------------------------------ HUD ------------------------------ */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 p-3 pr-[max(0.75rem,env(safe-area-inset-right))] pl-[max(0.75rem,env(safe-area-inset-left))] pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -498,10 +570,19 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
             )}
             <button
               type="button"
-              onClick={pauseGame}
+              {...pressProps(openInGameSettings)}
+              aria-label="画面与控制"
+              title="画面与控制"
+              className="glass-strong grid size-11 touch-none place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
+            >
+              <SlidersHorizontal className="size-[18px]" />
+            </button>
+            <button
+              type="button"
+              {...pressProps(pauseGame)}
               aria-label="暂停"
               title="暂停 (Esc)"
-              className="glass-strong grid size-11 place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
+              className="glass-strong grid size-11 touch-none place-items-center rounded-[4px] border border-white/10 text-white/85 shadow-xl transition hover:bg-white/10 active:scale-95"
             >
               <Pause className="size-5" />
             </button>
@@ -630,7 +711,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
           {snap && (snap.nearLadder || snap.pickaxes > 0) && (
             <button
               type="button"
-              onClick={() => engineRef.current?.interact()}
+              {...pressProps(() => engineRef.current?.interact())}
               aria-label="交互 (E)"
               className="pointer-events-auto relative flex h-[52px] min-w-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border border-white/30 bg-white/15 px-2.5 text-white shadow-lg transition active:scale-95"
             >
@@ -691,7 +772,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                 </Button>
                 <div className="grid grid-cols-2 gap-2">
                   {!online && (
-                    <Button variant="outline" className="h-10" onClick={() => { setPaused(false); onRetry() }}>
+                    <Button variant="outline" className="h-10" onClick={() => { setPaused(false); setSettingsOpen(false); setHelpOpen(false); onRetry() }}>
                       <RefreshCw className="size-4" />重开一局
                     </Button>
                   )}
@@ -701,8 +782,52 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                 </div>
                 <button
                   type="button"
-                  onClick={() => setHelpOpen((v) => !v)}
+                  onClick={() => { setHelpOpen(false); setSettingsOpen((v) => !v) }}
                   className="mt-1 flex w-full items-center justify-between rounded-[3px] border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-left text-sm text-white/75 transition hover:bg-white/[0.06]"
+                >
+                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-white/50" />画面与控制<span className="text-[11px] text-white/40">本机项实时生效 · 平衡项开局锁定</span></span>
+                  <ChevronUp className={cn('size-4 text-white/40 transition-transform', !settingsOpen && 'rotate-180')} />
+                </button>
+                {settingsOpen && (
+                  <div className="rounded-[3px] border border-white/10 bg-black/25 p-2.5">
+                    <div className="mb-2 grid grid-cols-3 gap-1.5">
+                      {([
+                        ['visual', '视觉', VISUAL_SECTIONS, 'visual'],
+                        ['control', '控制', CONTROL_SECTIONS, 'control'],
+                        ['interface', '界面', INTERFACE_SECTIONS, 'minimap'],
+                      ] as const).map(([id, label, sections, open]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setSettingsTab(id)}
+                          aria-pressed={settingsTab === id}
+                          className={cn('press h-9 rounded-[3px] border text-[12px]', settingsTab === id ? 'border-[var(--ember)]/60 bg-[var(--ember)]/15 font-medium text-[var(--ember)]' : 'border-white/10 bg-white/[0.04] text-white/65')}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="scrollbar-thin max-h-[46dvh] overflow-y-auto rounded-[3px] border border-white/10 bg-background/85 p-3 text-foreground">
+                      <ConfigForm
+                        key={settingsTab}
+                        mode={mode}
+                        value={{}}
+                        effective={cfg}
+                        onChange={updateLiveField}
+                        sections={settingsTab === 'visual' ? VISUAL_SECTIONS : settingsTab === 'control' ? CONTROL_SECTIONS : INTERFACE_SECTIONS}
+                        defaultOpen={[settingsTab === 'visual' ? 'visual' : settingsTab === 'control' ? 'control' : 'minimap']}
+                        allowCollapse={false}
+                        sectionLayout="chips"
+                        lockRanked
+                      />
+                    </div>
+                    <p className="mt-2 text-[10.5px] leading-relaxed text-white/45">本机项（灵敏度、FOV、双指缩放、配色、视角摇晃、准心等）立即保存并生效，不改变本局指纹；影响平衡的项（疾跑、小地图等）按开局配置锁定，需在开局前于设置或准备页调整；世界配置的临时调整请在准备页「临时调整」中进行。</p>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setSettingsOpen(false); setHelpOpen((v) => !v) }}
+                  className="flex w-full items-center justify-between rounded-[3px] border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-left text-sm text-white/75 transition hover:bg-white/[0.06]"
                 >
                   <span className="flex items-center gap-2"><Keyboard className="size-4 text-white/50" />操作说明</span>
                   <ChevronUp className={cn('size-4 text-white/40 transition-transform', !helpOpen && 'rotate-180')} />
@@ -789,7 +914,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   {sessionMode === 'time' && (
                     <p className="mt-2 text-[11px] leading-relaxed text-white/40">
                       {success
-                        ? '竞速模式只记录用时。每次完成或失败都会按当前配置指纹归档，可在「历史记录」中回看。'
+                        ? '竞速模式只记录用时。每次完成或失败都会按本局影响平衡的配置与指纹归档，可在「历史记录」中回看。'
                         : '竞速模式只记录用时，本局未完成——失败记录同样会归档，但不计入最佳用时。'}
                     </p>
                   )}
@@ -1104,7 +1229,7 @@ function RoundBtn({ children, label, short, onClick, active, badge, disabled }: 
       aria-label={label}
       title={label}
       disabled={disabled}
-      onClick={onClick}
+      {...pressProps(onClick, disabled)}
       className={cn(
         'pointer-events-auto relative flex size-[52px] touch-none flex-col items-center justify-center gap-0.5 rounded-[8px] border shadow-lg backdrop-blur-md transition active:scale-95 disabled:opacity-35',
         active ? 'border-amber-300/50 bg-amber-300/20 text-amber-100' : 'border-white/10 bg-black/40 text-white/80',
@@ -1138,7 +1263,9 @@ function RollButton({ label, short, children, onHold }: {
       aria-label={label}
       title={label}
       onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return
         e.preventDefault()
+        e.stopPropagation()
         try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* noop */ }
         set(true)
       }}
@@ -1251,6 +1378,8 @@ function TouchJoystick({ disabled, sprintControl, onChange, onRelease, onSprint 
         onPointerDown={(e) => {
           if (disabled) return
           if (e.pointerType === 'mouse' && e.button !== 0) return
+          // 已有一根手指在控制摇杆时，忽略额外落在触控区的手指，避免抢走/重置移动
+          if (joyRef.current) return
           e.preventDefault()
           e.stopPropagation()
           // 底盘出现在手指落点；做视口内的最小收边，保证圆盘与外侧疾跑球都可见
@@ -1317,6 +1446,10 @@ function ControlsHelp({ features, cfg, online }: { features: Features; cfg: Maze
   const rows: [React.ReactNode, string][] = [
     [<><Kbd>W</Kbd><Kbd>A</Kbd><Kbd>S</Kbd><Kbd>D</Kbd> / 摇杆</>, '移动（按住左下区域拖动；六自由度下严格沿视线方向）'],
     ['拖动画面 / 触屏滑动 / 鼠标点击锁定', '转动视角'],
+    ['双指同时在屏', '支持多点触控：一根手指移动 / 环顾时，另一根手指仍可点标记、暂停、疾跑、小地图等按钮'],
+    ...(cfg.pinchFovEnabled
+      ? [['画面上双指捏合 / 张开', `快速调整视野 FOV（当前 ${cfg.fov}°，55°–115°），可在「视觉」中关闭`] as [React.ReactNode, string]]
+      : []),
     cfg.sprintMultiplier <= 1
       ? [<><Kbd>Shift</Kbd> / 疾跑键</>, '疾跑（本世界已关闭）']
       : cfg.sprintControl === 'progressive'

@@ -1,13 +1,13 @@
 import * as React from 'react'
 import {
   ArrowLeft, ArrowRight, Check, ChevronRight, Coffee, Copy, Crown, Globe2, Loader2, LogOut, Play, Plus,
-  Radio, Server, ShieldCheck, Timer, Trophy, Users, Wifi, WifiOff,
+  Radio, RotateCcw, Server, ShieldCheck, SlidersHorizontal, Timer, Trophy, Users, Wifi, WifiOff,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { useNet, newSeed } from '@/lib/net'
 import type { LobbyGameInput } from '@/lib/net'
-import { MODES, MODE_ORDER, SESSIONS, SESSION_ORDER, summaryStats, fingerprintConfig, configDigest } from '@/lib/config'
-import type { SessionMode } from '@/lib/types'
+import { MODES, MODE_ORDER, SESSIONS, SESSION_ORDER, combineConfig, configDigest, finalizeWorldConfig, fingerprintConfig, summaryStats } from '@/lib/config'
+import type { SessionMode, World, WorldConfig } from '@/lib/types'
 import { cn, copyText, formatTime } from '@/lib/utils'
 import { pluginFingerprint } from '@/lib/plugins'
 import { ModeBadge } from '@/components/bits'
@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Sheet } from '@/components/ui/overlay'
+import { ConfigForm } from '@/components/ConfigForm'
 import { useToast } from '@/components/ui/toast'
 
 const SESSION_ICONS: Record<SessionMode, React.ReactNode> = {
@@ -28,7 +29,7 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
   const app = useApp()
   const net = useNet()
   const toast = useToast()
-  const { currentWorld, worlds, resolvedCurrent, runs, ui, updateUi, push, pop, startGame, playDraft, setPlayDraft, setCurrentWorldId } = app
+  const { currentWorld, worlds, currentConfig, playerSettings, runs, ui, updateUi, push, pop, startGame, playDraft, setPlayDraft, setCurrentWorldId } = app
 
   const draft = playDraft.worldId === currentWorld.id ? playDraft : { worldId: currentWorld.id, mode: currentWorld.mode, sessionMode: 'time' as SessionMode }
   React.useEffect(() => {
@@ -40,8 +41,15 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
   const modeMeta = MODES[mode]
   const session = SESSIONS[sessionMode]
   const ModeIcon = MODE_ICONS[mode]
-  const cfg = resolvedCurrent
-  const pluginFp = pluginFingerprint(currentWorld.plugins)
+  // 临时调整：只用于下一局，不写回世界
+  const [tempWorld, setTempWorld] = React.useState<World | null>(null)
+  const activeWorld = tempWorld && tempWorld.id === currentWorld.id ? tempWorld : currentWorld
+  const cfg = React.useMemo(() => (activeWorld === currentWorld ? currentConfig : combineConfig(activeWorld.config, playerSettings)), [activeWorld, currentWorld, currentConfig, playerSettings])
+  const [tempOpen, setTempOpen] = React.useState(false)
+  const [tempWorldCfg, setTempWorldCfg] = React.useState<WorldConfig>(() => structuredClone(currentWorld.config))
+  const effectiveTemp = React.useMemo(() => combineConfig(tempWorldCfg, playerSettings), [tempWorldCfg, playerSettings])
+  React.useEffect(() => { setTempWorld(null) }, [currentWorld.id])
+  const pluginFp = pluginFingerprint(activeWorld.plugins)
 
   const [multiplayerOn, setMultiplayerOn] = React.useState(!!opts?.openMultiplayer || !!net.room)
   const [lobbyOpen, setLobbyOpen] = React.useState(false)
@@ -79,8 +87,8 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
   const stats = React.useMemo(() => summaryStats(mode, cfg), [mode, cfg])
 
   const gameInput = React.useMemo<LobbyGameInput>(() => ({
-    worldId: currentWorld.id, worldName: currentWorld.name, mode, sessionMode, config: cfg, seed: newSeed(), plugins: currentWorld.plugins,
-  }), [currentWorld, mode, sessionMode, cfg])
+    worldId: activeWorld.id, worldName: activeWorld.name, mode, sessionMode, config: cfg, seed: newSeed(), plugins: activeWorld.plugins,
+  }), [activeWorld, mode, sessionMode, cfg])
 
   const room = net.room
   const lockedByGuest = !!room && !net.isHost
@@ -93,10 +101,12 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
       if (!net.isHost) return
       setStarting(true)
       net.startRoom(gameInput)
+      window.setTimeout(() => setTempWorld(null), 0)
       window.setTimeout(() => setStarting(false), 2500)
       return
     }
-    startGame({ world: currentWorld, mode, sessionMode, config: cfg, seed: newSeed(), plugins: currentWorld.plugins })
+    startGame({ world: activeWorld, mode, sessionMode, config: cfg, seed: newSeed(), plugins: activeWorld.plugins })
+    if (tempWorld) window.setTimeout(() => setTempWorld(null), 0)
   }
 
   const handleCreate = async () => {
@@ -128,6 +138,20 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
     if (!room) return
     await copyText(`【迷宫世界】来一起走迷宫！房间邀请码：${room.code}\n服务器：${net.resolvedUrl}\n打开游戏 →「进入世界」→ 开启「联机」→ 输入邀请码加入。`)
     toast('邀请信息已复制', { tone: 'success' })
+  }
+
+  const openTemp = () => {
+    setTempWorldCfg(structuredClone(currentWorld.config))
+    setTempOpen(true)
+  }
+  const applyTemp = (startNow: boolean) => {
+    const tw: World = { ...currentWorld, config: finalizeWorldConfig(tempWorldCfg) }
+    setTempWorld(tw)
+    setTempOpen(false)
+    if (startNow) {
+      startGame({ world: tw, mode, sessionMode, config: combineConfig(tw.config, playerSettings), seed: newSeed(), plugins: tw.plugins })
+      window.setTimeout(() => setTempWorld(null), 0)
+    }
   }
 
   const ctaLabel = multiplayerOn
@@ -253,8 +277,30 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
               </button>
               <ModeBadge mode={mode} />
             </div>
-            <div className="mono mt-1 truncate text-[10px] tracking-[0.06em] text-muted-foreground/70">
-              {configDigest(cfg)}
+            <div className="mt-1 flex items-center gap-2">
+              <span className="mono min-w-0 flex-1 truncate text-[10px] tracking-[0.06em] text-muted-foreground/70">
+                {configDigest(cfg)}
+              </span>
+              {tempWorld ? (
+                <button
+                  type="button"
+                  onClick={() => setTempWorld(null)}
+                  disabled={!!room}
+                  className="press inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-[var(--ember)]/45 bg-[var(--ember)]/[0.08] px-1.5 py-0.5 text-[10px] text-[var(--ember)] disabled:opacity-50"
+                  title="取消临时配置，恢复世界原配置"
+                >
+                  <RotateCcw className="size-2.5" />临时配置
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openTemp}
+                  disabled={!!room}
+                  className="press inline-flex shrink-0 items-center gap-1 rounded-[2px] border border-border/70 px-1.5 py-0.5 text-[10px] text-muted-foreground disabled:opacity-50"
+                >
+                  <SlidersHorizontal className="size-2.5" />临时调整
+                </button>
+              )}
             </div>
           </div>
 
@@ -317,6 +363,32 @@ export function PlayScreen({ opts }: { opts?: { openMultiplayer?: boolean } }) {
           </div>
         </aside>
       </div>
+
+      {/* 临时调整世界配置：只用于这一局，不写回世界 */}
+      <Sheet open={tempOpen} onClose={() => setTempOpen(false)} title="临时调整世界配置" description="基于当前世界配置临时修改，只用于这一局，不会写回世界。开局指纹由世界配置与玩家配置中所有影响平衡的项共同决定；视觉、个体适配项仍可在游戏内实时修改。">
+        <div className="scrollbar-none min-h-0 flex-1 overflow-y-auto p-3">
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span className="rounded-[2px] border border-border/70 px-1.5 py-0.5">{currentWorld.name}</span>
+            <span className="rounded-[2px] border border-[var(--ember)]/35 bg-[var(--ember)]/[0.06] px-1.5 py-0.5 text-[var(--ember)]">临时 · 不写回</span>
+            <span className="ml-auto font-mono text-[10px]">{configDigest(effectiveTemp)}</span>
+          </div>
+          <ConfigForm
+            key={`temp-${currentWorld.id}-${mode}`}
+            mode={mode}
+            value={tempWorldCfg}
+            effective={effectiveTemp}
+            onChange={(key, value) => setTempWorldCfg((prev) => ({ ...prev, [key]: value } as WorldConfig))}
+            defaultOpen={['maze']}
+            sectionLayout="chips"
+          />
+        </div>
+        <div className="flex shrink-0 gap-2 border-t border-border p-2.5">
+          <Button variant="outline" className="h-11 flex-1" onClick={() => setTempOpen(false)}>取消</Button>
+          <Button className="h-11 flex-[1.4]" onClick={() => applyTemp(!multiplayerOn)}>
+            <Play className="size-4" />{multiplayerOn ? '应用临时配置（联机）' : '以临时配置开局'}
+          </Button>
+        </div>
+      </Sheet>
 
       {/* 联机大厅 */}
       <Sheet open={lobbyOpen} onClose={() => setLobbyOpen(false)} title="联机大厅" description="同一 Wi-Fi 下，一台设备开房，其余输邀请码加入。">

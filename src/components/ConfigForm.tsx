@@ -3,11 +3,12 @@ import {
   CircleDot, Ghost, Infinity as InfinityIcon, Layers3, Minus, Move3d, Orbit, PackageOpen, Palette, Plus,
   RotateCcw, Trash2, Wand2, ChevronDown,
 } from 'lucide-react'
-import type { ConfigOverrides, CustomFeatures, GhostSpec, LayerSpec, MazeConfig, ModeId } from '@/lib/types'
+import type { CustomFeatures, GhostSpec, LayerSpec, MazeConfig, ModeId } from '@/lib/types'
 import {
   ALGORITHM_BY_ID, CONFIG_SECTIONS, GHOST_STRENGTH_LABELS, SECTION_MAP, deriveLayers, maxChasersFor, oddSize, visibleSectionIds,
   type FieldMeta, type SectionMeta,
 } from '@/lib/config'
+import { FIELD_BALANCE, balanceVerdictOf, isRankedKey } from '@/lib/balance'
 import { clamp, cn, lerp } from '@/lib/utils'
 import { AccordionItem } from './ui/accordion'
 import { Badge } from './ui/badge'
@@ -20,15 +21,43 @@ import { Switch } from './ui/switch'
 
 export interface ConfigFormProps {
   mode: ModeId
-  value: ConfigOverrides
+  value: Partial<MazeConfig>
   effective: MazeConfig
   onChange: (key: keyof MazeConfig, value: unknown) => void
-  inheritMode?: boolean
   sections?: SectionMeta[]
   defaultOpen?: string[]
   allowCollapse?: boolean
   /** 分区导航形态：横屏左侧竖导轨，或始终横排 */
   sectionLayout?: 'rail' | 'chips'
+  /** 对局中锁定所有「影响平衡」的字段（仅本机适配/观感项可改） */
+  lockRanked?: boolean
+}
+
+/** 单字段的平衡评审标签：不影响平衡的项标「不计指纹」；局内锁定的平衡项标「已锁定」 */
+function BalanceTag({ fieldKey, locked }: { fieldKey: keyof MazeConfig; locked?: boolean }) {
+  const ranked = isRankedKey(fieldKey)
+  const verdict = balanceVerdictOf(fieldKey)
+  const entry = FIELD_BALANCE[fieldKey]
+  const detail = [
+    `平衡评审：${ranked ? '影响平衡，计入「一异即分」指纹' : '不影响平衡，不计入指纹'}（综合 ${verdict.score} 分）`,
+    entry.rationale,
+    verdict.reason,
+  ].filter(Boolean).join('\n')
+  if (!ranked) {
+    return (
+      <span title={detail} className="inline-flex h-[16px] shrink-0 items-center rounded-[2px] border border-border/70 bg-muted/40 px-1 text-[9px] leading-none text-muted-foreground/80">
+        不计指纹
+      </span>
+    )
+  }
+  if (locked) {
+    return (
+      <span title={detail} className="inline-flex h-[16px] shrink-0 items-center rounded-[2px] border border-[var(--ember)]/35 bg-[var(--ember)]/[0.07] px-1 text-[9px] leading-none text-[var(--ember)]/90">
+        已锁定
+      </span>
+    )
+  }
+  return null
 }
 
 function NumberField({
@@ -77,7 +106,7 @@ function NumberField({
           onFocus={(e) => { setFocused(true); e.currentTarget.select() }}
           onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ''))}
           onBlur={(e) => { setFocused(false); commit(e.target.value) }}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }}
           className={cn('text-center tabular', compact ? 'h-9 w-[52px] px-1' : 'h-11 w-[64px] lg:h-7 lg:w-[76px]', unit && (compact ? 'pr-4' : 'pr-6'))}
         />
         {unit && <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-[11px] text-muted-foreground">{unit}</span>}
@@ -115,7 +144,7 @@ function ColorField({ value, onChange, disabled }: { value: string; onChange: (v
         onFocus={(e) => { setFocused(true); e.currentTarget.select() }}
         onChange={(e) => setText(e.target.value.toUpperCase())}
         onBlur={(e) => { setFocused(false); commit(e.target.value) }}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }}
         className="h-11 w-[86px] font-mono text-[11px] tracking-wide lg:h-7"
         maxLength={7}
       />
@@ -276,7 +305,7 @@ function LayersEditor({
                   const own = !!l[key]
                   return (
                     <div key={key} className="flex items-center justify-between gap-2 rounded-[2px] border bg-card/60 px-2 py-1.5">
-                      <span className="text-xs text-muted-foreground">{label}{own ? '' : ' · 继承'}</span>
+                      <span className="text-xs text-muted-foreground">{label}{own ? '' : ' · 跟随基础'}</span>
                       <div className="flex items-center gap-1">
                         <input
                           type="color" value={val} disabled={disabled}
@@ -286,7 +315,7 @@ function LayersEditor({
                         {own && (
                           <button
                             type="button" disabled={disabled} onClick={() => toggleColor(i, key)}
-                            className="grid size-8 place-items-center rounded text-muted-foreground" title="恢复继承基础配色"
+                            className="grid size-8 place-items-center rounded text-muted-foreground" title="恢复跟随基础配色"
                           >
                             <RotateCcw className="size-3" />
                           </button>
@@ -334,14 +363,11 @@ function InfiniteEditor({ value, onChange, disabled }: { value: number; onChange
 }
 
 function CustomEditor({
-  effective, onChange, disabled, inheritMode, overridden, onReset,
+  effective, onChange, disabled,
 }: {
   effective: MazeConfig
   onChange: (key: keyof MazeConfig, value: unknown) => void
   disabled?: boolean
-  inheritMode?: boolean
-  overridden?: boolean
-  onReset?: () => void
 }) {
   const c = effective.custom
   const set = (patch: Partial<CustomFeatures>) => onChange('custom', { ...c, ...patch })
@@ -361,16 +387,6 @@ function CustomEditor({
   }
   return (
     <div className="w-full space-y-3 py-1">
-      {inheritMode && (
-        <div className="flex items-center justify-between rounded-[3px] border border-dashed bg-background/30 px-2.5 py-2 text-xs">
-          <span className="text-muted-foreground">
-            {overridden ? '本世界的元素组合已单独设定。' : '当前沿用全局的元素组合。'}切换任意开关即覆盖全局。
-          </span>
-          {overridden && (
-            <Button variant="ghost" size="xs" onClick={onReset} className="h-11 lg:h-8"><RotateCcw /> 恢复继承</Button>
-          )}
-        </div>
-      )}
       <div className="grid gap-2 sm:grid-cols-2">
         {toggles.map((t) => {
           const active = !!c[t.key]
@@ -478,43 +494,28 @@ function AlgorithmParamsEditor({
 }
 
 function FieldRow({
-  field, effective, value, onChange, inheritMode, disabled,
+  field, effective, value, onChange, disabled, lockRanked,
 }: {
   field: FieldMeta
   effective: MazeConfig
-  value: ConfigOverrides
+  value?: Partial<MazeConfig>
   onChange: (key: keyof MazeConfig, value: unknown) => void
-  inheritMode?: boolean
   disabled?: boolean
+  lockRanked?: boolean
 }) {
   const key = field.key
   const effectiveVal = effective[key]
   if (field.showIf && !field.showIf(effective)) return null
-  const raw = value[key]
-  const overridden = raw !== undefined
-  const controlDisabled = disabled
+  const raw = value?.[key]
+  const rankedLocked = !!lockRanked && isRankedKey(key)
+  const controlDisabled = disabled || rankedLocked
   const set = (v: unknown) => onChange(key, v)
-  const inheritBadge = inheritMode && key !== 'custom' && key !== 'layers' && (
-    overridden ? (
-      <button
-        type="button"
-        onClick={() => onChange(key, undefined)}
-        className="tap press inline-flex items-center gap-1 text-[10.5px] text-[var(--ember)]/80 active:text-[var(--ember)]"
-        title="清除本世界的覆盖，重新沿用全局配置"
-      >
-        <RotateCcw className="size-2.5" /> 覆盖中
-      </button>
-    ) : (
-      <span className="text-[10px] tracking-[0.14em] text-muted-foreground/45 uppercase">继承</span>
-    )
-  )
 
   if (key === 'algorithmParams') {
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          算法参数
-          {inheritBadge}
+          算法参数 <BalanceTag fieldKey="algorithmParams" locked={rankedLocked} />
         </div>
         <AlgorithmParamsEditor
           effective={effective}
@@ -527,13 +528,13 @@ function FieldRow({
   if (key === 'custom') {
     return (
       <div className="border-b py-3 last:border-b-0">
+        <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
+          启用元素 <BalanceTag fieldKey="custom" locked={rankedLocked} />
+        </div>
         <CustomEditor
           effective={effective}
           onChange={onChange}
           disabled={controlDisabled}
-          inheritMode={inheritMode}
-          overridden={overridden}
-          onReset={() => onChange('custom', undefined)}
         />
       </div>
     )
@@ -542,8 +543,7 @@ function FieldRow({
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          追猎你的鬼
-          {inheritBadge}
+          追猎你的鬼 <BalanceTag fieldKey="escapeGhosts" locked={rankedLocked} />
         </div>
         <GhostsEditor
           ghosts={effective.escapeGhosts}
@@ -559,12 +559,11 @@ function FieldRow({
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          逐层配置
-          {inheritBadge}
+          逐层配置 <BalanceTag fieldKey="layers" locked={rankedLocked} />
         </div>
         <LayersEditor
           effective={effective}
-          rawLayers={overridden ? (raw as LayerSpec[] | null) : undefined}
+          rawLayers={key === 'layers' ? (raw as LayerSpec[] | null | undefined) : undefined}
           onChange={(v) => set(v)}
           disabled={controlDisabled}
         />
@@ -575,7 +574,7 @@ function FieldRow({
     return (
       <div className="border-b py-3 last:border-b-0">
         <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
-          后续扩建段数 {inheritBadge}
+          后续扩建段数 <BalanceTag fieldKey="infiniteNextCount" locked={rankedLocked} />
         </div>
         <InfiniteEditor value={effectiveVal as number} onChange={(v) => set(v)} disabled={controlDisabled} />
       </div>
@@ -589,7 +588,7 @@ function FieldRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-[13px] text-foreground/90">{field.label}</span>
-          {inheritBadge}
+          <BalanceTag fieldKey={key} locked={rankedLocked} />
         </div>
         {field.help && <p className="mt-1 max-w-[430px] text-[11px] leading-relaxed text-muted-foreground/70">{field.help}</p>}
       </div>
@@ -667,7 +666,7 @@ function FieldRow({
 }
 
 export function ConfigForm({
-  mode, value, effective, onChange, inheritMode, sections, defaultOpen, allowCollapse = true, sectionLayout = 'rail',
+  mode, value, effective, onChange, sections, defaultOpen, allowCollapse = true, sectionLayout = 'rail', lockRanked = false,
 }: ConfigFormProps) {
   const list = React.useMemo(() => {
     if (sections) return sections
@@ -681,18 +680,17 @@ export function ConfigForm({
   }, [list])
 
   if (list.length === 0) return null
-  const current = list.find((s) => s.id === active) ?? list[0]
-  const overrideCount = inheritMode ? current.fields.filter((f) => value[f.key] !== undefined).length : 0
+  const single = list.length === 1
+  const current = single ? list[0] : (list.find((s) => s.id === active) ?? list[0])
 
   return (
-    <div className={cn(sectionLayout === 'rail' && 'wide:grid wide:grid-cols-[150px_minmax(0,1fr)] wide:items-start wide:gap-4')}>
-      {/* 分区：横屏左侧竖排导轨，竖屏顶部可横滑的一行 */}
-      <div className={cn(
+    <div className={cn(sectionLayout === 'rail' && !single && 'wide:grid wide:grid-cols-[150px_minmax(0,1fr)] wide:items-start wide:gap-4')}>
+      {/* 分区：横屏左侧竖排导轨，竖屏顶部可横滑的一行；只有单个分区时不重复展示导航 */}
+      {!single && <div className={cn(
         'scrollbar-none -mx-3 flex overflow-x-auto border-y border-border px-3',
         sectionLayout === 'rail' && 'wide:mx-0 wide:flex-col wide:overflow-visible wide:border-x wide:border-y-0 wide:px-0',
       )}>
         {list.map((s) => {
-          const n = inheritMode ? s.fields.filter((f) => value[f.key] !== undefined).length : 0
           const on = s.id === current.id
           return (
             <button
@@ -707,7 +705,6 @@ export function ConfigForm({
               )}
             >
               <span className={cn('text-[12.5px] whitespace-nowrap', on ? 'font-medium text-foreground' : 'text-foreground/70')}>{s.title}</span>
-              {n > 0 && <span className="size-1.5 shrink-0 rounded-full bg-[var(--ember)]" aria-label={`已覆盖 ${n} 项`} />}
               {on && (
                 <span className={cn(
                   'absolute inset-x-0 bottom-0 h-[2px] bg-[var(--ember)]',
@@ -717,18 +714,27 @@ export function ConfigForm({
             </button>
           )
         })}
-      </div>
+      </div>}
 
       <div className="min-w-0 pt-3 wide:pt-0">
         <div className="mb-2 flex items-baseline justify-between gap-2">
           <h3 className="text-[13.5px] font-medium">{current.title}</h3>
-          {inheritMode && (
-            <span className="shrink-0 text-[10.5px] text-muted-foreground">
-              {overrideCount > 0 ? `覆盖 ${overrideCount} / ${current.fields.length}` : '全部沿用全局'}
-            </span>
-          )}
         </div>
-        <p className="mb-2.5 max-w-[560px] text-[11.5px] leading-relaxed text-muted-foreground/85">{current.description}</p>
+        <p className="mb-1.5 max-w-[560px] text-[11.5px] leading-relaxed text-muted-foreground/85">{current.description}</p>
+        {(() => {
+          const rankedCount = current.fields.filter((f) => isRankedKey(f.key)).length
+          const localCount = current.fields.length - rankedCount
+          return (
+            <p className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] leading-relaxed text-muted-foreground/65">
+              <span className="rounded-[2px] border border-[var(--ember)]/30 bg-[var(--ember)]/[0.05] px-1.5 py-0.5 text-[var(--ember)]/90">平衡评审</span>
+              {rankedCount > 0 && (
+                <span>{rankedCount} 项影响平衡（计入指纹{lockRanked ? ' · 本局已锁定' : ' · 对局中锁定'}）</span>
+              )}
+              {rankedCount > 0 && localCount > 0 && <span className="text-muted-foreground/40">·</span>}
+              {localCount > 0 && <span>{localCount} 项不计指纹（可实时修改）</span>}
+            </p>
+          )
+        })()}
         <div className="border-t border-border/60">
           {current.fields.map((field) => (
             <FieldRow
@@ -737,7 +743,7 @@ export function ConfigForm({
               effective={effective}
               value={value}
               onChange={onChange}
-              inheritMode={inheritMode}
+              lockRanked={lockRanked}
             />
           ))}
         </div>

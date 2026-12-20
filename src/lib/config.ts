@@ -1,20 +1,34 @@
 import type {
   AlgorithmId,
   AlgorithmParamsMap,
-  ConfigOverrides,
+  ControlConfig,
   CustomFeatures,
   GhostSpec,
+  InterfaceConfig,
   LayerSpec,
   MazeConfig,
   MinimapMode,
   ModeId,
+  PlayerSettings,
   RunStats,
   ScoreBreakdown,
   ScoreLine,
   SessionMode,
   SprintControl,
   VerticalMode,
+  VisualConfig,
+  WorldConfig,
 } from './types'
+import {
+  BALANCE_KEYS_BY_CATEGORY,
+  FIELD_BALANCE,
+  LOCAL_KEYS,
+  RANKED_KEYS,
+  balanceVerdictOf,
+  categoryOfBalanceKey,
+  isRankedKey,
+  type ConfigCategory,
+} from './balance'
 import { clamp, hashString, lerp, makeRng, mixHex } from './utils'
 import {
   ALGORITHM_BY_ID,
@@ -25,6 +39,14 @@ import {
 } from './maze'
 
 export const SIZES = { min: 21, max: 999, step: 2 }
+/** 视角灵敏度倍率范围（基准 ×1.00 对应 0.0022 rad/px，触屏拖动再 ×1.25） */
+export const SENSITIVITY_MIN = 0.2
+export const SENSITIVITY_MAX = 4
+
+export function clampSensitivity(v: number) {
+  const n = Number.isFinite(v) ? v : 1
+  return Math.min(SENSITIVITY_MAX, Math.max(SENSITIVITY_MIN, n))
+}
 export const MAX_CHASERS = 8
 export const MAX_ERASE_LIMIT = 28
 export const MAX_GHOST_STRENGTH = 5
@@ -70,8 +92,11 @@ export const DEFAULT_CONFIG: MazeConfig = {
   floorColor: '#17181d',
   viewBob: 32,
   fov: 78,
+  pinchFovEnabled: true,
+  crosshairEnabled: true,
   sprintMultiplier: 1.5,
   sprintControl: 'button',
+  sensitivity: 1,
   waypointsEnabled: true,
   waypointTeleportEnabled: false,
   waypointEraseLimit: 3,
@@ -93,11 +118,126 @@ export const DEFAULT_CONFIG: MazeConfig = {
   custom: { ...DEFAULT_CUSTOM },
 }
 
+/**
+ * 字段归属：世界配置 / 视觉 / 控制 / 界面。
+ * 归属只表示存储位置与编辑入口，不决定是否计入「一异即分」；
+ * 是否计入由 balance.ts 的平衡度评审（FIELD_BALANCE）决定。
+ */
+export const WORLD_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.world
+export const VISUAL_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.visual
+export const CONTROL_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.control
+export const INTERFACE_KEYS: (keyof MazeConfig)[] = BALANCE_KEYS_BY_CATEGORY.interface
+
+export const CATEGORY_META: { id: ConfigCategory; title: string; description: string }[] = [
+  { id: 'world', title: '世界配置', description: '每个世界完整保存自己的生成、迷雾与玩法规则。其中的平衡相关项计入「一异即分」；雾团浓度/闪烁/染色与层内配色等观感项不计入。' },
+  { id: 'visual', title: '视觉', description: '配色、视野（含双指缩放快速调整）与视角摇晃。评审均属个体适配与观感项（不计入指纹），随时可改、游戏内实时生效。' },
+  { id: 'control', title: '控制', description: '视角灵敏度属个体适配（不计指纹、随时可改）；疾跑倍率与触发方式影响机动优势，计入指纹并在对局中锁定。' },
+  { id: 'interface', title: '界面与小地图', description: '小地图的显示方式与逐实体开关均影响信息优势（计入指纹，对局中锁定）；准心只标出视线中心，属本机参照、不计指纹、可实时开关。' },
+]
+
+export const CATEGORY_KEYS: Record<ConfigCategory, (keyof MazeConfig)[]> = BALANCE_KEYS_BY_CATEGORY
+
+export function categoryOfKey(key: keyof MazeConfig): ConfigCategory {
+  return categoryOfBalanceKey(key)
+}
+
+export function worldConfigOf(cfg: Partial<MazeConfig> | Partial<WorldConfig>): WorldConfig {
+  const out: Record<string, unknown> = {}
+  for (const k of WORLD_KEYS) out[k] = (cfg as Record<string, unknown>)[k]
+  return out as unknown as WorldConfig
+}
+
+export function playerFieldsOf(cfg: Partial<MazeConfig>): VisualConfig & Omit<ControlConfig, 'sensitivity'> & InterfaceConfig {
+  const out: Record<string, unknown> = {}
+  for (const k of [...VISUAL_KEYS, 'sprintMultiplier', 'sprintControl', ...INTERFACE_KEYS] as (keyof MazeConfig)[]) {
+    out[k] = cfg[k]
+  }
+  return out as unknown as VisualConfig & Omit<ControlConfig, 'sensitivity'> & InterfaceConfig
+}
+
+/** 玩家配置中不计入指纹的字段（视觉 / 控制 / 界面里的个体适配与观感项），可随时实时修改 */
+export function localPlayerFieldsOf(cfg: Partial<MazeConfig>): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  for (const k of LOCAL_KEYS) {
+    if (FIELD_BALANCE[k].category === 'world') continue
+    out[k] = (cfg as Record<string, unknown>)[k]
+  }
+  return out as unknown as Record<string, unknown>
+}
+
+/** 玩家配置中计入指纹的字段（影响平衡的控制与界面项） */
+export function rankedPlayerKeys(): (keyof MazeConfig)[] {
+  return RANKED_KEYS.filter((k) => FIELD_BALANCE[k].category !== 'world')
+}
+
+/**
+ * 用 source 中的「影响平衡的玩家配置」覆盖 base 的对应字段（其余保留 base）。
+ * 联机时用来让所有玩家在本局采用房主下发的平衡相关玩家配置，保证同局同赛道。
+ */
+export function applyRankedPlayerSettings(base: PlayerSettings, source: Partial<MazeConfig>): PlayerSettings {
+  const out: PlayerSettings = {
+    visual: { ...base.visual },
+    control: { ...base.control },
+    interface: { ...base.interface },
+  }
+  for (const k of rankedPlayerKeys()) {
+    const v = (source as Record<string, unknown>)[k]
+    if (v === undefined) continue
+    const cat = FIELD_BALANCE[k].category as Exclude<ConfigCategory, 'world'>
+    ;(out[cat] as unknown as Record<string, unknown>)[k] = v
+  }
+  return out
+}
+
+export function playerSettingsFromConfig(cfg: Partial<MazeConfig>): PlayerSettings {
+  const out: PlayerSettings = {
+    visual: {
+      fov: cfg.fov ?? DEFAULT_CONFIG.fov,
+      pinchFovEnabled: cfg.pinchFovEnabled ?? DEFAULT_CONFIG.pinchFovEnabled,
+      viewBob: cfg.viewBob ?? DEFAULT_CONFIG.viewBob,
+      wallColor: cfg.wallColor ?? DEFAULT_CONFIG.wallColor,
+      skyColor: cfg.skyColor ?? DEFAULT_CONFIG.skyColor,
+      floorColor: cfg.floorColor ?? DEFAULT_CONFIG.floorColor,
+    },
+    control: {
+      sensitivity: cfg.sensitivity ?? DEFAULT_CONFIG.sensitivity,
+      sprintMultiplier: cfg.sprintMultiplier ?? DEFAULT_CONFIG.sprintMultiplier,
+      sprintControl: cfg.sprintControl ?? DEFAULT_CONFIG.sprintControl,
+    },
+    interface: {
+      crosshairEnabled: cfg.crosshairEnabled ?? DEFAULT_CONFIG.crosshairEnabled,
+      minimapEnabled: cfg.minimapEnabled ?? DEFAULT_CONFIG.minimapEnabled,
+      minimapMode: cfg.minimapMode ?? DEFAULT_CONFIG.minimapMode,
+      minimapRadius: cfg.minimapRadius ?? DEFAULT_CONFIG.minimapRadius,
+      minimapShowBeans: cfg.minimapShowBeans ?? DEFAULT_CONFIG.minimapShowBeans,
+      minimapShowItems: cfg.minimapShowItems ?? DEFAULT_CONFIG.minimapShowItems,
+      minimapShowGhosts: cfg.minimapShowGhosts ?? DEFAULT_CONFIG.minimapShowGhosts,
+      minimapShowChasers: cfg.minimapShowChasers ?? DEFAULT_CONFIG.minimapShowChasers,
+      minimapShowLadders: cfg.minimapShowLadders ?? DEFAULT_CONFIG.minimapShowLadders,
+      minimapShowPlayers: cfg.minimapShowPlayers ?? DEFAULT_CONFIG.minimapShowPlayers,
+      minimapShowPrevious: cfg.minimapShowPrevious ?? DEFAULT_CONFIG.minimapShowPrevious,
+      minimapExploredOnly: cfg.minimapExploredOnly ?? DEFAULT_CONFIG.minimapExploredOnly,
+      minimapShowWaypoints: cfg.minimapShowWaypoints ?? DEFAULT_CONFIG.minimapShowWaypoints,
+      minimapTeleportEnabled: cfg.minimapTeleportEnabled ?? DEFAULT_CONFIG.minimapTeleportEnabled,
+    },
+  }
+  return out
+}
+
+export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = playerSettingsFromConfig(DEFAULT_CONFIG)
+export const DEFAULT_VISUAL_CONFIG: VisualConfig = DEFAULT_PLAYER_SETTINGS.visual
+export const DEFAULT_CONTROL_CONFIG: ControlConfig = DEFAULT_PLAYER_SETTINGS.control
+export const DEFAULT_INTERFACE_CONFIG: InterfaceConfig = DEFAULT_PLAYER_SETTINGS.interface
+export const DEFAULT_WORLD_CONFIG: WorldConfig = worldConfigOf(DEFAULT_CONFIG)
+
 export const ALGORITHM_LABELS: Record<AlgorithmId, string> = Object.fromEntries(
   ALGORITHM_SPECS.map((sp) => [sp.id, sp.label]),
 ) as Record<AlgorithmId, string>
 
 export const ALGORITHM_IDS: AlgorithmId[] = ALGORITHM_SPECS.map((sp) => sp.id)
+
+export type { ConfigCategory, BalanceAngleId, BalanceScore, FieldBalance } from './balance'
+export { BALANCE_ANGLES, BALANCE_THRESHOLD, FIELD_BALANCE, RANKED_KEYS, LOCAL_KEYS, balanceVerdictOf, isRankedKey, scoreBalance } from './balance'
 
 export { ALGORITHM_BY_ID, ALGORITHM_SPECS, defaultAlgorithmParams, normalizeAlgorithmParams, sanitizeAlgorithmParams }
 
@@ -464,8 +604,11 @@ export function finalizeConfig(input: MazeConfig): MazeConfig {
     floorColor: hex(src.floorColor, DEFAULT_CONFIG.floorColor),
     viewBob: clamp(Math.round(num(src.viewBob, DEFAULT_CONFIG.viewBob)), 0, 100),
     fov: clamp(Math.round(num(src.fov, DEFAULT_CONFIG.fov)), 55, 115),
+    pinchFovEnabled: src.pinchFovEnabled === undefined ? true : !!src.pinchFovEnabled,
+    crosshairEnabled: src.crosshairEnabled === undefined ? true : !!src.crosshairEnabled,
     sprintMultiplier: Math.round(clamp(num(src.sprintMultiplier, DEFAULT_CONFIG.sprintMultiplier), 1, 3) * 100) / 100,
     sprintControl: (['button', 'progressive', 'detach'] as SprintControl[]).includes(src.sprintControl) ? src.sprintControl : 'button',
+    sensitivity: clampSensitivity(num(src.sensitivity, DEFAULT_CONFIG.sensitivity)),
     waypointsEnabled: src.waypointsEnabled === undefined ? true : !!src.waypointsEnabled,
     waypointTeleportEnabled: !!src.waypointTeleportEnabled,
     waypointEraseLimit: clamp(Math.round(num(src.waypointEraseLimit, 3)), 0, MAX_ERASE_LIMIT),
@@ -497,32 +640,59 @@ export function finalizeConfig(input: MazeConfig): MazeConfig {
   return base
 }
 
-/** 合并并解析：世界配置（非 undefined 的键）覆盖全局配置，缺省时沿用全局 */
-export function resolveConfig(overrides: ConfigOverrides | undefined, global: MazeConfig): MazeConfig {
-  const baseGlobal = migrateLegacyConfig(global)
-  const merged: Record<string, unknown> = { ...baseGlobal }
-  if (overrides) {
-    for (const [k, v] of Object.entries(migrateLegacyConfig(overrides))) {
-      if (v !== undefined) merged[k] = v
-    }
-  }
-  // 若世界覆盖了层数/基础尺寸但沿用全局的 layers，且长度不再匹配则回退到自动派生
-  const cleanOverrides = overrides ? migrateLegacyConfig(overrides) : undefined
-  const incomingLayers = cleanOverrides && cleanOverrides.layers !== undefined ? cleanOverrides.layers : baseGlobal.layers
-  if (Array.isArray(incomingLayers)) {
-    const lc = clamp(Math.round(Number(merged.layerCount ?? 3)), 2, 6)
-    // 全局 layers 只有长度匹配才沿用；世界指定 null 则明确自动派生
-    if (!cleanOverrides || cleanOverrides.layers === undefined) {
-      if (incomingLayers.length !== lc) merged.layers = null
-    }
-  }
-  return finalizeConfig(merged as unknown as MazeConfig)
+/**
+ * 解析一个世界的完整世界配置（世界自包含）。
+ * 未显式指定逐层配置时保留 layers = null（自动参差），运行时再按视觉配色派生。
+ */
+export function finalizeWorldConfig(input?: Partial<WorldConfig> | Partial<MazeConfig> | null): WorldConfig {
+  const clean = migrateLegacyConfig(input ?? {})
+  const wantsAuto = clean.layers === null || clean.layers === undefined
+  const full = finalizeConfig({ ...DEFAULT_CONFIG, ...clean } as unknown as MazeConfig)
+  const world = worldConfigOf(full)
+  if (wantsAuto) world.layers = null
+  return world
 }
 
-/** 世界上的“沿用全局”字段列表（没有覆盖的键） */
-export function inheritedKeys(overrides: ConfigOverrides | undefined): string[] {
-  const keys = Object.keys(DEFAULT_CONFIG) as (keyof MazeConfig)[]
-  return keys.filter((k) => overrides?.[k] === undefined)
+export function finalizeVisualConfig(input?: Partial<VisualConfig> | null): VisualConfig {
+  const clean = migrateLegacyConfig(input ?? {})
+  const full = finalizeConfig({ ...DEFAULT_CONFIG, ...clean } as unknown as MazeConfig)
+  return playerSettingsFromConfig(full).visual
+}
+
+export function finalizeControlConfig(input?: Partial<ControlConfig> | null): ControlConfig {
+  const clean = migrateLegacyConfig(input ?? {})
+  const full = finalizeConfig({ ...DEFAULT_CONFIG, ...clean } as unknown as MazeConfig)
+  return playerSettingsFromConfig(full).control
+}
+
+export function finalizeInterfaceConfig(input?: Partial<InterfaceConfig> | null): InterfaceConfig {
+  const clean = migrateLegacyConfig(input ?? {})
+  const full = finalizeConfig({ ...DEFAULT_CONFIG, ...clean } as unknown as MazeConfig)
+  return playerSettingsFromConfig(full).interface
+}
+
+/** 解析非世界配置（支持结构化 {visual,control,interface} 与旧版扁平大配置两种输入） */
+export function finalizePlayerSettings(input?: Partial<PlayerSettings> | Partial<MazeConfig> | null): PlayerSettings {
+  const raw = migrateLegacyConfig(input ?? {}) as Record<string, unknown>
+  const flat: Record<string, unknown> = {}
+  for (const cat of ['visual', 'control', 'interface'] as const) {
+    const sub = raw[cat]
+    if (sub && typeof sub === 'object') Object.assign(flat, sub as Record<string, unknown>)
+  }
+  for (const k of [...VISUAL_KEYS, ...CONTROL_KEYS, ...INTERFACE_KEYS] as (keyof MazeConfig)[]) {
+    if (raw[k] !== undefined) flat[k] = raw[k]
+  }
+  const full = finalizeConfig({ ...DEFAULT_CONFIG, ...flat } as unknown as MazeConfig)
+  return playerSettingsFromConfig(full)
+}
+
+/** 把世界配置与玩家配置组合为引擎使用的完整配置 */
+export function combineConfig(world: WorldConfig, player: PlayerSettings): MazeConfig {
+  const flat: Record<string, unknown> = { ...DEFAULT_CONFIG }
+  const w = worldConfigOf(world)
+  for (const k of WORLD_KEYS) flat[k] = (w as unknown as Record<string, unknown>)[k as string]
+  Object.assign(flat, player.visual, player.control, player.interface)
+  return finalizeConfig(flat as unknown as MazeConfig)
 }
 
 export function canonicalize(value: unknown): string {
@@ -536,7 +706,58 @@ export function canonicalize(value: unknown): string {
     .join(',')}}`
 }
 
+/**
+ * 归一化用于指纹的 layers：若逐层宽高与自动派生完全一致（或未指定），视为自动参差 null；
+ * 否则只保留每层宽高（层内配色属于观感项，不参与指纹）。
+ */
+function normalizeRankedLayers(cfg: Partial<MazeConfig>): { width: number; height: number }[] | null {
+  const raw = cfg.layers
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  const merged = { ...DEFAULT_CONFIG, ...cfg } as MazeConfig
+  const auto = deriveLayers(merged)
+  const dims = raw.map((l) => ({ width: l.width, height: l.height }))
+  const same = dims.length === auto.length && dims.every((l, i) => l.width === auto[i].width && l.height === auto[i].height)
+  return same ? null : dims
+}
+
+/**
+ * 从合并配置中投影出「计入一异即分」的字段集合：
+ * 所有经平衡度评审判定为 rank 的字段（世界配置 + 玩家配置中的平衡相关项），
+ * 与配置分类无关；观感 / 个体适配字段（LOCAL_KEYS）不参与。
+ */
+export function rankedConfigOf(cfg: Partial<MazeConfig> | WorldConfig): Record<string, unknown> {
+  const src = cfg as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const k of RANKED_KEYS) {
+    if (k === 'layers') {
+      out.layers = normalizeRankedLayers(src as Partial<MazeConfig>)
+      continue
+    }
+    out[k] = src[k]
+  }
+  return out
+}
+
+/**
+ * 配置指纹（一异即分）：取玩法、对局模式、插件，以及所有经平衡评审判定为「影响平衡」的配置项
+ * （可来自世界配置，也可来自玩家控制 / 界面配置）。非平衡项（灵敏度、视野、配色、视角摇晃、
+ * 雾气观感等）不参与，可随时修改而不产生新赛道。
+ */
 export function fingerprintConfig(mode: ModeId, sessionMode: SessionMode, cfg: MazeConfig, pluginFingerprint = ''): string {
+  const canonical = canonicalize({
+    v: 4,
+    mode,
+    session: sessionMode,
+    cfg: rankedConfigOf(cfg),
+    plugins: pluginFingerprint,
+  })
+  const a = hashString(canonical)
+  const b = hashString(canonical + ':salt')
+  return (a.toString(16).padStart(14, '0') + b.toString(16).padStart(14, '0')).slice(0, 20)
+}
+
+/** 旧版指纹 v2（整份 MazeConfig）：仅用于识别并迁移历史对局记录。 */
+export function legacyFingerprintV2(mode: ModeId, sessionMode: SessionMode, cfg: MazeConfig, pluginFingerprint = ''): string {
   const canonical = canonicalize({
     v: 2,
     mode,
@@ -547,6 +768,24 @@ export function fingerprintConfig(mode: ModeId, sessionMode: SessionMode, cfg: M
   const a = hashString(canonical)
   const b = hashString(canonical + ':salt')
   return (a.toString(16).padStart(14, '0') + b.toString(16).padStart(14, '0')).slice(0, 20)
+}
+
+/** 旧版指纹 v3（仅世界配置）：仅用于识别并迁移历史对局记录。 */
+export function legacyFingerprintV3(mode: ModeId, sessionMode: SessionMode, worldCfg: WorldConfig, pluginFingerprint = ''): string {
+  const canonical = canonicalize({
+    v: 3,
+    mode,
+    session: sessionMode,
+    cfg: worldConfigOf(worldCfg),
+    plugins: pluginFingerprint,
+  })
+  const a = hashString(canonical)
+  const b = hashString(canonical + ':salt')
+  return (a.toString(16).padStart(14, '0') + b.toString(16).padStart(14, '0')).slice(0, 20)
+}
+
+export function balanceVerdict(key: keyof MazeConfig) {
+  return balanceVerdictOf(key)
 }
 
 /* ------------------------------------------------------------------ */
@@ -564,7 +803,7 @@ export interface Features {
   infinite: boolean
 }
 
-export function featuresFor(mode: ModeId, cfg: MazeConfig): Features {
+export function featuresFor(mode: ModeId, cfg: Pick<MazeConfig, 'custom' | 'pacGhostCount'>): Features {
   const c = cfg.custom
   const custom = mode === 'custom'
   const vertical = custom ? c.vertical : 'none'
@@ -750,7 +989,7 @@ export interface SectionMeta {
   fields: FieldMeta[]
 }
 
-export const CONFIG_SECTIONS: SectionMeta[] = [
+export const WORLD_SECTIONS: SectionMeta[] = [
   {
     id: 'custom',
     title: '元素开关',
@@ -776,7 +1015,7 @@ export const CONFIG_SECTIONS: SectionMeta[] = [
   {
     id: 'fog',
     title: '迷雾',
-    description: '迷雾拆成多个维度：三段能见距离、后段压暗、雾团浓度、闪烁与染色，互不牵连。',
+    description: '迷雾拆成多个维度：三段能见距离、后段压暗、雾团浓度、闪烁与染色，互不牵连。前五项影响辨路/规则并计入指纹；雾团浓度、闪烁与染色仅影响观感，不计入。',
     fields: [
       { key: 'fogEnabled', label: '启用迷雾', type: 'switch', help: '关闭后全程能见度拉满，竞赛模式中会扣除「无险可依」的分。' },
       { key: 'fogEarlyDistance', label: '初段能见距离', type: 'slider', min: 6, max: 160, step: 1, unit: '格', help: '开局初段，薄雾蒙住远处，靠提灯辨认近处转角。', showIf: (c) => c.fogEnabled },
@@ -786,58 +1025,6 @@ export const CONFIG_SECTIONS: SectionMeta[] = [
       { key: 'fogMistOpacity', label: '雾团浓度', type: 'slider', min: 0, max: 100, step: 1, unit: '%', help: '飘浮在身边的半透明雾团数量与浓度。', showIf: (c) => c.fogEnabled },
       { key: 'fogPulse', label: '提灯闪烁', type: 'slider', min: 0, max: 100, step: 1, unit: '%', help: '后段提灯明暗呼吸与闪烁的幅度。', showIf: (c) => c.fogEnabled },
       { key: 'fogTint', label: '雾气染色', type: 'slider', min: 0, max: 100, step: 1, unit: '%', help: '雾气向墙色靠拢的程度：越高雾气越浓白，越低越贴近天空。', showIf: (c) => c.fogEnabled },
-    ],
-  },
-  {
-    id: 'visual',
-    title: '视觉与视角',
-    description: '颜色、视野与视角摇晃。全部视觉项同样参与「一异即分」：换一种颜色，就是另一条计时赛道。',
-    fields: [
-      { key: 'fov', label: '视野 FOV', type: 'slider', min: 55, max: 115, step: 1, unit: '°' },
-      { key: 'viewBob', label: '视角摇晃', type: 'slider', min: 0, max: 100, step: 1, help: '0 为关闭；六自由度玩法中自动关闭。' },
-      { key: 'wallColor', label: '墙颜色', type: 'color' },
-      { key: 'skyColor', label: '天空颜色', type: 'color' },
-      { key: 'floorColor', label: '地板颜色', type: 'color' },
-    ],
-  },
-  {
-    id: 'control',
-    title: '操控与疾跑',
-    description: '疾跑速度倍率与触发方式。速度倍率影响计分；触发方式可按触屏习惯选择。',
-    fields: [
-      { key: 'sprintMultiplier', label: '疾跑速度倍率', type: 'slider', min: 1, max: 3, step: 0.05, unit: '×', help: '1 表示关闭疾跑。' },
-      {
-        key: 'sprintControl',
-        label: '疾跑控制模式',
-        type: 'segmented',
-        options: [
-          { value: 'button', label: '按钮' },
-          { value: 'progressive', label: '摇杆渐进' },
-          { value: 'detach', label: '摇杆离体' },
-        ],
-        help: '按钮：点击底部疾跑键切换（现状）。摇杆渐进：摇杆推得越深，速度由慢走渐进到疾跑。摇杆离体：把摇杆手柄推出底盘范围外、进入外侧的「疾跑球」时瞬间开启疾跑。',
-        showIf: (c) => c.sprintMultiplier > 1,
-      },
-    ],
-  },
-  {
-    id: 'minimap',
-    title: '小地图',
-    description: '罗盘式只显示身边一圈，全局式显示整张地图。每种实体都可以单独决定是否显示。',
-    fields: [
-      { key: 'minimapEnabled', label: '启用小地图', type: 'switch' },
-      { key: 'minimapMode', label: '显示模式', type: 'segmented', options: [{ value: 'compass', label: '罗盘式' }, { value: 'global', label: '全局式' }], showIf: (c) => c.minimapEnabled },
-      { key: 'minimapRadius', label: '罗盘半径', type: 'slider', min: 3, max: 9, step: 1, unit: '格', showIf: (c) => c.minimapEnabled && c.minimapMode === 'compass' },
-      { key: 'minimapExploredOnly', label: '全局式仅显示已探索', type: 'switch', help: '未探索区域以迷雾覆盖。', showIf: (c) => c.minimapEnabled && c.minimapMode === 'global' },
-      { key: 'minimapShowBeans', label: '显示豆子', type: 'switch', showIf: (c) => c.minimapEnabled },
-      { key: 'minimapShowItems', label: '显示道具', type: 'switch', showIf: (c) => c.minimapEnabled },
-      { key: 'minimapShowGhosts', label: '显示幽灵', type: 'switch', help: '吃豆人玩法与自定义玩法中的巡逻幽灵。', showIf: (c) => c.minimapEnabled },
-      { key: 'minimapShowChasers', label: '显示追猎者', type: 'switch', help: '逃亡玩法与自定义玩法中苏醒后的鬼。', showIf: (c) => c.minimapEnabled },
-      { key: 'minimapShowLadders', label: '显示梯子', type: 'switch', help: '多层高塔中连接相邻两层的梯子位置。', showIf: (c) => c.minimapEnabled },
-      { key: 'minimapShowPlayers', label: '显示其他玩家', type: 'switch', help: '联机同行者的位置。', showIf: (c) => c.minimapEnabled },
-      { key: 'minimapShowPrevious', label: '显示上一段地图', type: 'switch', help: '无限世界中，在小地图上保留上一段已建好的迷宫缩略图。', showIf: (c) => c.minimapEnabled },
-      { key: 'minimapShowWaypoints', label: '显示路标', type: 'switch', showIf: (c) => c.minimapEnabled && c.waypointsEnabled },
-      { key: 'minimapTeleportEnabled', label: '允许地图传送', type: 'switch', help: '罗盘式可传送至半径内任意一点；全局式可传送至全局内任意一点。点击地图即可。', showIf: (c) => c.minimapEnabled },
     ],
   },
   {
@@ -876,7 +1063,7 @@ export const CONFIG_SECTIONS: SectionMeta[] = [
   {
     id: 'layers',
     title: '多层高塔',
-    description: '每层都是独立迷宫，梯子把相邻两层连在一起。',
+    description: '每层都是独立迷宫，梯子把相邻两层连在一起。宽高参与生成并计入指纹；层内配色只影响观感。',
     fields: [
       { key: 'layerCount', label: '层数', type: 'slider', min: 2, max: 6, step: 1, unit: '层' },
       { key: 'ladderDensity', label: '梯子密度', type: 'slider', min: 0.5, max: 8, step: 0.5, unit: '/百格' },
@@ -907,10 +1094,84 @@ export const CONFIG_SECTIONS: SectionMeta[] = [
   },
 ]
 
+export const VISUAL_SECTIONS: SectionMeta[] = [
+  {
+    id: 'visual',
+    title: '视觉与视角',
+    description: '画面配色、视野与视角摇晃。均经平衡评审判为个体适配/观感项，不计入指纹，随时可改并实时生效。',
+    fields: [
+      { key: 'fov', label: '视野 FOV', type: 'slider', min: 55, max: 115, step: 1, unit: '°' },
+      { key: 'pinchFovEnabled', label: '双指缩放调整 FOV', type: 'switch', help: '在画面上双指捏合 / 张开快速缩放视野（55°–115°）；仅触屏生效，本机项、随时可改并实时生效。' },
+      { key: 'viewBob', label: '视角摇晃', type: 'slider', min: 0, max: 100, step: 1, help: '0 为关闭；六自由度玩法中自动关闭。' },
+      { key: 'wallColor', label: '墙颜色', type: 'color' },
+      { key: 'skyColor', label: '天空颜色', type: 'color' },
+      { key: 'floorColor', label: '地板颜色', type: 'color' },
+    ],
+  },
+]
+
+export const CONTROL_SECTIONS: SectionMeta[] = [
+  {
+    id: 'control',
+    title: '控制与疾跑',
+    description: '视角灵敏度属个体适配，不计指纹、随时可改；疾跑倍率与触发方式影响机动优势，计入指纹并在对局中锁定。',
+    fields: [
+      { key: 'sensitivity', label: '视角灵敏度', type: 'slider', min: SENSITIVITY_MIN, max: SENSITIVITY_MAX, step: 0.05, unit: '×', help: '鼠标与触屏共用；触屏拖动额外 ×1.25。' },
+      { key: 'sprintMultiplier', label: '疾跑速度倍率', type: 'slider', min: 1, max: 3, step: 0.05, unit: '×', help: '1 表示关闭疾跑。' },
+      {
+        key: 'sprintControl',
+        label: '疾跑控制模式',
+        type: 'segmented',
+        options: [
+          { value: 'button', label: '按钮' },
+          { value: 'progressive', label: '摇杆渐进' },
+          { value: 'detach', label: '摇杆离体' },
+        ],
+        help: '按钮：点击底部疾跑键切换（现状）。摇杆渐进：摇杆推得越深，速度由慢走渐进到疾跑。摇杆离体：把摇杆手柄推出底盘范围外、进入外侧的「疾跑球」时瞬间开启疾跑。',
+        showIf: (c) => c.sprintMultiplier > 1,
+      },
+    ],
+  },
+]
+
+export const INTERFACE_SECTIONS: SectionMeta[] = [
+  {
+    id: 'hud',
+    title: '准心',
+    description: '屏幕中心的视线参照，帮助对准墙面标记与飞行方向；不揭示地图或实体，经评审不计入「一异即分」指纹，可随时开关、实时生效。',
+    fields: [
+      { key: 'crosshairEnabled', label: '显示准心', type: 'switch', help: '对局中在画面中心显示一个小准心（本机显示项，不计指纹）。' },
+    ],
+  },
+  {
+    id: 'minimap',
+    title: '小地图',
+    description: '罗盘式只显示身边一圈，全局式显示整张地图。每种实体都可以单独决定是否显示；均影响信息优势，计入「一异即分」指纹，对局中锁定。',
+    fields: [
+      { key: 'minimapEnabled', label: '启用小地图', type: 'switch' },
+      { key: 'minimapMode', label: '显示模式', type: 'segmented', options: [{ value: 'compass', label: '罗盘式' }, { value: 'global', label: '全局式' }], showIf: (c) => c.minimapEnabled },
+      { key: 'minimapRadius', label: '罗盘半径', type: 'slider', min: 3, max: 9, step: 1, unit: '格', showIf: (c) => c.minimapEnabled && c.minimapMode === 'compass' },
+      { key: 'minimapExploredOnly', label: '全局式仅显示已探索', type: 'switch', help: '未探索区域以迷雾覆盖。', showIf: (c) => c.minimapEnabled && c.minimapMode === 'global' },
+      { key: 'minimapShowBeans', label: '显示豆子', type: 'switch', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowItems', label: '显示道具', type: 'switch', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowGhosts', label: '显示幽灵', type: 'switch', help: '吃豆人玩法与自定义玩法中的巡逻幽灵。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowChasers', label: '显示追猎者', type: 'switch', help: '逃亡玩法与自定义玩法中苏醒后的鬼。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowLadders', label: '显示梯子', type: 'switch', help: '多层高塔中连接相邻两层的梯子位置。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowPlayers', label: '显示其他玩家', type: 'switch', help: '联机同行者的位置。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowPrevious', label: '显示上一段地图', type: 'switch', help: '无限世界中，在小地图上保留上一段已建好的迷宫缩略图。', showIf: (c) => c.minimapEnabled },
+      { key: 'minimapShowWaypoints', label: '显示路标', type: 'switch', showIf: (c) => c.minimapEnabled && c.waypointsEnabled },
+      { key: 'minimapTeleportEnabled', label: '允许地图传送', type: 'switch', help: '罗盘式可传送至半径内任意一点；全局式可传送至全局内任意一点。点击地图即可。', showIf: (c) => c.minimapEnabled },
+    ],
+  },
+]
+
+export const CONFIG_SECTIONS: SectionMeta[] = [...WORLD_SECTIONS, ...VISUAL_SECTIONS, ...CONTROL_SECTIONS, ...INTERFACE_SECTIONS]
+
 export const SECTION_MAP: Record<string, SectionMeta> = Object.fromEntries(CONFIG_SECTIONS.map((s) => [s.id, s]))
 
+/** 某个玩法下世界配置可见的区块（视觉 / 控制 / 界面属于玩家配置，在设置页单独展示） */
 export function visibleSectionIds(mode: ModeId, cfg: MazeConfig): string[] {
-  const ids = ['maze', 'fog', 'visual', 'control', 'minimap', 'waypoints', 'coop']
+  const ids = ['maze', 'fog', 'waypoints', 'coop']
   switch (mode) {
     case 'pacman':
       ids.push('pacman')
@@ -941,9 +1202,6 @@ export function visibleSectionIds(mode: ModeId, cfg: MazeConfig): string[] {
       break
     }
   }
-  if (mode === 'layers' || cfg.custom.vertical === 'layers') {
-    // 多层时基础宽高是第 1 层/基准尺寸，调整提示
-  }
   return ids
 }
 
@@ -952,7 +1210,7 @@ export interface SummaryStat {
   value: string
 }
 
-export function summaryStats(mode: ModeId, cfg: MazeConfig): SummaryStat[] {
+export function summaryStats(mode: ModeId, cfg: WorldConfig): SummaryStat[] {
   const f = featuresFor(mode, cfg)
   const out: SummaryStat[] = []
   if (f.layers && mode === 'layers') {
@@ -965,9 +1223,6 @@ export function summaryStats(mode: ModeId, cfg: MazeConfig): SummaryStat[] {
     label: '迷雾',
     value: !cfg.fogEnabled ? '关闭' : `${cfg.fogEarlyDistance}/${cfg.fogMidDistance}/${cfg.fogLateDistance} 格`,
   })
-  out.push({ label: '视野', value: `${cfg.fov}°` })
-  out.push({ label: '疾跑', value: cfg.sprintMultiplier <= 1 ? '关闭' : `×${cfg.sprintMultiplier.toFixed(2)} · ${SPRINT_CONTROL_LABELS[cfg.sprintControl]}` })
-  out.push({ label: '小地图', value: cfg.minimapEnabled ? (cfg.minimapMode === 'compass' ? `罗盘 ${cfg.minimapRadius}` : '全局') : '关闭' })
   if (f.layers) out.push({ label: '层数', value: `${cfg.layerCount} 层` })
   if (f.overlap) out.push({ label: '重合', value: `${cfg.overlapStrandCount} 座 · 恐惧 ${'★'.repeat(cfg.overlapFear)}` })
   if (f.beans) out.push({ label: '豆子', value: '大量' })
@@ -1000,7 +1255,7 @@ export function configDigest(cfg: MazeConfig): string {
   return `${cfg.width}×${cfg.height} · ${algo} · ${fog}`
 }
 
-export function validateWorldImport(raw: unknown): { ok: true; data: { name: string; description?: string; mode: ModeId; config: ConfigOverrides; plugins?: unknown[]; icon?: string } } | { ok: false; error: string } {
+export function validateWorldImport(raw: unknown): { ok: true; data: { name: string; description?: string; mode: ModeId; config: WorldConfig; plugins?: unknown[]; icon?: string } } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, error: '文件内容不是有效的 JSON 对象' }
   const obj = raw as Record<string, unknown>
   const body = (obj.format === 'maze-world' && obj.world && typeof obj.world === 'object' ? obj.world : obj) as Record<string, unknown>
@@ -1009,8 +1264,8 @@ export function validateWorldImport(raw: unknown): { ok: true; data: { name: str
   }
   const cfg = body.config
   if (!cfg || typeof cfg !== 'object') return { ok: false, error: '缺少世界配置（config）' }
-  const merged = { ...DEFAULT_CONFIG, ...migrateLegacyConfig(cfg) }
-  const finalized = finalizeConfig(merged as MazeConfig)
+  // 兼容旧版导出（整份大配置）：只取其中的世界配置字段，视觉/控制/界面忽略
+  const finalized = finalizeWorldConfig(cfg as Partial<WorldConfig>)
   return {
     ok: true,
     data: {

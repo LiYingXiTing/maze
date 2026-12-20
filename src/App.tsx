@@ -7,20 +7,18 @@ import {
   type Screen,
   type StartOptions,
 } from '@/lib/app-context'
-import { resolveConfig } from '@/lib/config'
-import type { GameRun, GameStartPayload, MazeConfig, ModeId, SessionMode, UISettings, World } from '@/lib/types'
+import { combineConfig, finalizePlayerSettings } from '@/lib/config'
+import type { DeepPartial, GameRun, GameStartPayload, MazeConfig, ModeId, PlayerSettings, SessionMode, UISettings, World } from '@/lib/types'
 import {
   STORAGE_KEYS,
-  clampSensitivity,
   loadCurrentWorldId,
-  loadGlobalConfig,
+  loadPlayerSettings,
   loadRuns,
   loadUiSettings,
   loadWorlds,
   newWorld,
-  normalizeGlobalConfig,
   saveCurrentWorldId,
-  saveGlobalConfig,
+  savePlayerSettings,
   saveRuns,
   saveUiSettings,
   saveWorlds,
@@ -56,7 +54,7 @@ function freshStarterWorlds(): World[] {
 
 export default function App() {
   const [worlds, setWorlds] = React.useState<World[]>(() => loadWorlds())
-  const [globalConfig, setGlobalConfigState] = React.useState<MazeConfig>(() => loadGlobalConfig())
+  const [playerSettings, setPlayerSettingsState] = React.useState<PlayerSettings>(() => loadPlayerSettings())
   const [runs, setRuns] = React.useState<GameRun[]>(() => loadRuns())
   const [ui, setUi] = React.useState<UISettings>(() => loadUiSettings())
   const [currentWorldId, setCurrentWorldIdState] = React.useState<string>(() => {
@@ -86,9 +84,9 @@ export default function App() {
     return worlds.find((w) => w.id === safeCurrentId) ?? worlds[0] ?? newWorld()
   }, [worlds, safeCurrentId])
 
-  const resolvedCurrent = React.useMemo(
-    () => resolveConfig(currentWorld.config, globalConfig),
-    [currentWorld.config, globalConfig],
+  const currentConfig = React.useMemo(
+    () => combineConfig(currentWorld.config, playerSettings),
+    [currentWorld.config, playerSettings],
   )
 
   const setCurrentWorldId = React.useCallback((id: string) => {
@@ -97,10 +95,22 @@ export default function App() {
     setPlayDraftState((d) => (d.worldId === id ? d : { ...d, worldId: id }))
   }, [])
 
-  const setGlobalConfig = React.useCallback((cfg: MazeConfig) => {
-    const normalized = normalizeGlobalConfig(cfg)
-    setGlobalConfigState(normalized)
-    saveGlobalConfig(normalized)
+  const updatePlayerSettings = React.useCallback((patch: DeepPartial<PlayerSettings>) => {
+    setPlayerSettingsState((prev) => {
+      const merged: PlayerSettings = {
+        visual: { ...prev.visual, ...(patch.visual ?? {}) },
+        control: { ...prev.control, ...(patch.control ?? {}) },
+        interface: { ...prev.interface, ...(patch.interface ?? {}) },
+      }
+      const next = finalizePlayerSettings(merged)
+      savePlayerSettings(next)
+      return next
+    })
+  }, [])
+  const resetPlayerSettings = React.useCallback(() => {
+    const next = finalizePlayerSettings(null)
+    setPlayerSettingsState(next)
+    savePlayerSettings(next)
   }, [])
 
   const addRun = React.useCallback((run: GameRun) => {
@@ -119,7 +129,6 @@ export default function App() {
   const updateUi = React.useCallback((patch: Partial<UISettings>) => {
     setUi((prev) => {
       const next = { ...prev, ...patch }
-      if (patch.sensitivity !== undefined) next.sensitivity = clampSensitivity(patch.sensitivity)
       saveUiSettings(next)
       return next
     })
@@ -181,13 +190,14 @@ export default function App() {
   }, [])
 
   const appValue = React.useMemo<AppContextValue>(() => ({
-    globalConfig,
-    setGlobalConfig,
     worlds,
     currentWorld,
     currentWorldId: currentWorld.id,
     setCurrentWorldId,
-    resolvedCurrent,
+    playerSettings,
+    updatePlayerSettings,
+    resetPlayerSettings,
+    currentConfig,
     runs,
     addRun,
     clearRuns,
@@ -205,7 +215,7 @@ export default function App() {
     reset,
     stack,
   }), [
-    globalConfig, setGlobalConfig, worlds, currentWorld, setCurrentWorldId, resolvedCurrent, runs, addRun, clearRuns,
+    worlds, currentWorld, setCurrentWorldId, playerSettings, updatePlayerSettings, resetPlayerSettings, currentConfig, runs, addRun, clearRuns,
     ui, updateUi, saveWorld, deleteWorld, resetWorlds, startGame, playDraft, setPlayDraft, push, pop, replace, reset, stack,
   ])
 

@@ -18,21 +18,25 @@ function useLandscape() {
 }
 
 function useModalLifecycle(open: boolean, onClose: () => void) {
+  // onClose 常是内联函数：用 ref 保存最新回调，避免弹层内容每次更新都重跑 effect、把焦点还回触发按钮
+  const closeRef = React.useRef(onClose)
+  closeRef.current = onClose
   React.useEffect(() => {
     if (!open) return
     const prev = document.activeElement as HTMLElement | null
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation()
-        onClose()
+        closeRef.current()
       }
     }
     window.addEventListener('keydown', onKey, true)
     return () => {
       window.removeEventListener('keydown', onKey, true)
-      prev?.focus?.()
+      // 仅当焦点还在弹层内/已落到 body 时才归还，避免抢走其他弹层或新控件的焦点
+      if (!document.activeElement || document.activeElement === document.body) prev?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
   // 有弹层时让全局提示避开底部弹层/按钮区：Toast 自动移到左上角
   React.useEffect(() => {
     if (!open) return
