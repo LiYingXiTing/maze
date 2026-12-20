@@ -1,9 +1,29 @@
 <!doctype html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#090a0c" />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      // 首屏前按已保存的主题偏好设置 .dark，避免亮/暗主题闪一下
+      (function () {
+        try {
+          var raw = localStorage.getItem('maze-worlds:v2:ui');
+          var ui = raw ? JSON.parse(raw) : null;
+          var pref = ui && ui.theme;
+          if (pref !== 'light' && pref !== 'dark' && pref !== 'time' && pref !== 'system') pref = 'system';
+          var dark;
+          if (pref === 'dark') dark = true;
+          else if (pref === 'light') dark = false;
+          else if (pref === 'time') { var h = new Date().getHours(); dark = !(h >= 6 && h < 18); }
+          else dark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', dark ? '#0a0a0a' : '#ffffff');
+        } catch (e) {}
+      })();
+    </script>
     <meta name="description" content="迷宫世界 — 一款可自由配置的第一人称 3D 迷宫游戏" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23121317'/%3E%3Cpath d='M12 14h12v12H12zM36 14h16v8H36zM12 38h8v12h-8zM32 26h8v12h-8zM48 38h6v12h-6zM24 46h10v6H24z' fill='%23f2a65a'/%3E%3Cpath d='M24 20h12v6H24zM12 26h8v12h-8zM40 26h20v12H40z' fill='%23d9d2c3' fill-opacity='.55'/%3E%3Ccircle cx='47' cy='47' r='6' fill='%239fe8ff'/%3E%3C/svg%3E" />
     <title>迷宫世界 · MAZE</title>

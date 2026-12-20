@@ -164,7 +164,11 @@ export interface World {
   plugins?: WorldPlugin[]
 }
 
+/** 界面主题偏好：跟随系统 / 固定白天 / 固定黑夜 / 跟随现实时间 */
+export type ThemePreference = 'system' | 'light' | 'dark' | 'time'
+
 export interface UISettings {
+  theme: ThemePreference
   backgroundSpeed: number
   backgroundDirection: 1 | -1
   backgroundPaused: boolean

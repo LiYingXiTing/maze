@@ -17,6 +17,7 @@ import {
   worldConfigOf,
 } from './config'
 import { pluginFingerprint } from './plugins'
+import { isThemePreference } from './theme'
 import { uid } from './utils'
 
 const PREFIX = 'maze-worlds:v2:'
@@ -55,6 +56,7 @@ export { SENSITIVITY_MIN, SENSITIVITY_MAX, clampSensitivity }
 
 export function defaultUiSettings(): UISettings {
   return {
+    theme: 'system',
     backgroundSpeed: 34,
     backgroundDirection: 1,
     backgroundPaused: false,
@@ -264,6 +266,7 @@ export function loadUiSettings(): UISettings {
   const source = saved ?? legacy ?? {}
   const ui = { ...defaultUiSettings(), ...source } as UISettings & { sensitivity?: number }
   delete ui.sensitivity
+  if (!isThemePreference(ui.theme)) ui.theme = 'system'
   if (!saved && legacy) saveUiSettings(ui)
   return ui
 }

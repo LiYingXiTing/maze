@@ -25,6 +25,7 @@ import {
 } from '@/lib/storage'
 import { NetProvider, NetToaster, useNet, type NetStartPayload } from '@/lib/net'
 import { ToastProvider } from '@/components/ui/toast'
+import { useThemePreference } from '@/lib/theme'
 import { HomeScreen } from '@/screens/HomeScreen'
 import { PlayScreen } from '@/screens/PlayScreen'
 import { WorldsScreen } from '@/screens/WorldsScreen'
@@ -57,6 +58,7 @@ export default function App() {
   const [playerSettings, setPlayerSettingsState] = React.useState<PlayerSettings>(() => loadPlayerSettings())
   const [runs, setRuns] = React.useState<GameRun[]>(() => loadRuns())
   const [ui, setUi] = React.useState<UISettings>(() => loadUiSettings())
+  useThemePreference(ui.theme)
   const [currentWorldId, setCurrentWorldIdState] = React.useState<string>(() => {
     const stored = loadCurrentWorldId()
     return stored
