@@ -3,11 +3,14 @@ import {
   CircleDot, Ghost, Infinity as InfinityIcon, Layers3, Minus, Move3d, Orbit, PackageOpen, Palette, Plus,
   RotateCcw, Trash2, Wand2, ChevronDown,
 } from 'lucide-react'
-import type { CustomFeatures, GhostSpec, LayerSpec, MazeConfig, ModeId } from '@/lib/types'
+import type { CustomFeatures, GhostSpec, LayerSpec, MazeConfig, ModeId, OverlapWorldElements, OverlapWorldSpec } from '@/lib/types'
+import type { ItemId, ItemSpec } from '@/lib/items'
 import {
-  ALGORITHM_BY_ID, CONFIG_SECTIONS, GHOST_STRENGTH_LABELS, SECTION_MAP, deriveLayers, maxChasersFor, oddSize, visibleSectionIds,
+  ALGORITHM_BY_ID, ALGORITHM_SPECS, CONFIG_SECTIONS, GHOST_STRENGTH_LABELS, MAX_OVERLAP_WORLDS, MIN_OVERLAP_WORLDS, SECTION_MAP,
+  deriveLayers, maxChasersFor, oddSize, visibleSectionIds,
   type FieldMeta, type SectionMeta,
 } from '@/lib/config'
+import { ITEM_DEFS, ITEM_KINDS, ITEM_KIND_LABELS, ITEM_LIST, defaultItemPool } from '@/lib/items'
 import { FIELD_BALANCE, balanceVerdictOf, isRankedKey } from '@/lib/balance'
 import { clamp, cn, lerp } from '@/lib/utils'
 import { AccordionItem } from './ui/accordion'
@@ -493,6 +496,374 @@ function AlgorithmParamsEditor({
   )
 }
 
+
+const OVERLAP_ELEMENT_DEFS: { key: 'beans' | 'pacGhosts' | 'chasers' | 'items'; label: string; icon: React.ReactNode }[] = [
+  { key: 'beans', label: '豆子', icon: <CircleDot className="size-3.5" /> },
+  { key: 'pacGhosts', label: '幽灵', icon: <Ghost className="size-3.5" /> },
+  { key: 'chasers', label: '鬼', icon: <Ghost className="size-3.5" /> },
+  { key: 'items', label: '道具', icon: <PackageOpen className="size-3.5" /> },
+]
+
+function OverlapWorldsEditor({
+  worlds, onChange, disabled,
+}: {
+  worlds: OverlapWorldSpec[]
+  onChange: (next: OverlapWorldSpec[]) => void
+  disabled?: boolean
+}) {
+  const list = Array.isArray(worlds) && worlds.length ? worlds : []
+  const patch = (i: number, p: Partial<OverlapWorldSpec>) => {
+    onChange(list.map((w, idx) => (idx === i ? { ...w, ...p } : { ...w })))
+  }
+  const patchElements = (i: number, p: Partial<OverlapWorldElements>) => {
+    patch(i, { elements: { ...list[i].elements, ...p } })
+  }
+  const addWorld = () => {
+    if (list.length >= MAX_OVERLAP_WORLDS) return
+    const used = new Set(list.map((w) => w.id))
+    let n = list.length + 1
+    let id = `overlap-w${n}`
+    while (used.has(id)) id = `overlap-w${++n}`
+    const base = defaultItemPool
+    void base
+    onChange([
+      ...list,
+      {
+        id,
+        name: `世界 ${String.fromCharCode(65 + list.length)}`,
+        width: 31,
+        height: 31,
+        algorithm: list.length % 2 === 0 ? 'dfs' : 'prim',
+        elements: { beans: false, pacGhosts: false, chasers: false, items: false, vertical: 'none', infinite: false },
+      },
+    ])
+  }
+  const removeWorld = (i: number) => {
+    if (list.length <= MIN_OVERLAP_WORLDS) return
+    onChange(list.filter((_, idx) => idx !== i))
+  }
+  return (
+    <div className="w-full space-y-2.5 py-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11.5px] text-muted-foreground">
+          共 {list.length} 座世界 · 至少 {MIN_OVERLAP_WORLDS} 座、最多 {MAX_OVERLAP_WORLDS} 座
+        </div>
+        <Button variant="outline" size="xs" disabled={disabled || list.length >= MAX_OVERLAP_WORLDS} onClick={addWorld}>
+          <Plus /> 添加世界
+        </Button>
+      </div>
+      {list.map((w, i) => {
+        const el = w.elements
+        return (
+          <div key={w.id || i} className="rounded-xl border border-border/70 bg-background/50 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-[11px] font-semibold text-foreground/75">
+                {String.fromCharCode(65 + i)}
+              </span>
+              <Input
+                value={w.name}
+                disabled={disabled}
+                maxLength={16}
+                onChange={(e) => patch(i, { name: e.target.value.slice(0, 16) })}
+                className="h-9 min-w-0 flex-1 text-[13px]"
+                placeholder={`世界 ${String.fromCharCode(65 + i)}`}
+                aria-label={`世界 ${i + 1} 名称`}
+              />
+              <Button
+                variant="ghost" size="icon-sm"
+                disabled={disabled || list.length <= MIN_OVERLAP_WORLDS}
+                onClick={() => removeWorld(i)}
+                title={list.length <= MIN_OVERLAP_WORLDS ? `至少保留 ${MIN_OVERLAP_WORLDS} 座世界` : '删除这座世界'}
+                aria-label={`删除世界 ${i + 1}`}
+              >
+                <Trash2 className="size-4" />
+              </Button>
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="flex items-center gap-1">
+                <span className="cap mr-0.5">宽</span>
+                <NumberField compact value={oddSize(w.width)} min={21} max={999} step={2} odd disabled={disabled} onCommit={(v) => patch(i, { width: v })} />
+              </div>
+              <div className="flex items-center gap-1">
+                <span className="cap mr-0.5">高</span>
+                <NumberField compact value={oddSize(w.height)} min={21} max={999} step={2} odd disabled={disabled} onCommit={(v) => patch(i, { height: v })} />
+              </div>
+              <Select
+                value={w.algorithm}
+                options={ALGORITHM_SPECS.map((sp) => ({ value: sp.id, label: sp.label }))}
+                onValueChange={(v) => patch(i, { algorithm: v as OverlapWorldSpec['algorithm'] })}
+                disabled={disabled}
+                className="h-9 w-[150px]"
+              />
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              {OVERLAP_ELEMENT_DEFS.map((d) => {
+                const on = !!el[d.key]
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => patchElements(i, { [d.key]: !on } as Partial<OverlapWorldElements>)}
+                    aria-pressed={on}
+                    className={cn(
+                      'press flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] transition-colors',
+                      on ? 'border-foreground/20 bg-accent text-foreground' : 'border-border/70 bg-card/50 text-muted-foreground',
+                      disabled && 'pointer-events-none opacity-50',
+                    )}
+                  >
+                    {d.icon}{d.label}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-muted-foreground">垂直结构</span>
+              <Segmented
+                value={el.vertical ?? 'none'}
+                onValueChange={(v) => patchElements(i, { vertical: v as OverlapWorldElements['vertical'] })}
+                disabled={disabled}
+                options={[{ value: 'none', label: '无' }, { value: 'layers', label: '多层' }, { value: 'sixdof', label: '六自由度' }]}
+                size="sm"
+                ariaLabel={`世界 ${i + 1} 垂直结构`}
+              />
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => patchElements(i, { infinite: !el.infinite })}
+                aria-pressed={!!el.infinite}
+                className={cn(
+                  'press flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] transition-colors',
+                  el.infinite ? 'border-foreground/20 bg-accent text-foreground' : 'border-border/70 bg-card/50 text-muted-foreground',
+                  disabled && 'pointer-events-none opacity-50',
+                )}
+              >
+                <InfinityIcon className="size-3.5" />无限模式
+              </button>
+            </div>
+            <div className="mt-2 flex items-center gap-1.5 text-[10.5px] text-muted-foreground/80">
+              <Orbit className="size-3" /> 重合世界元素固定开启
+            </div>
+          </div>
+        )
+      })}
+      <p className="text-[11px] leading-relaxed text-muted-foreground/75">
+        每座世界各自生成独立的迷宫、收集品与幽灵；玩家操作会同时下发给所有世界。切换世界后原世界保留并继续模拟。
+      </p>
+    </div>
+  )
+}
+
+function ItemPoolEditor({
+  items, onChange, disabled,
+}: {
+  items: ItemSpec[]
+  onChange: (next: ItemSpec[]) => void
+  disabled?: boolean
+}) {
+  const list = Array.isArray(items) ? items : []
+  const patch = (i: number, p: Partial<ItemSpec>) => {
+    onChange(list.map((it, idx) => (idx === i ? { ...it, ...p } : { ...it })))
+  }
+  const makeId = () => {
+    const used = new Set(list.map((it) => it.id))
+    let n = list.length + 1
+    let id = `item-${n}`
+    while (used.has(id)) id = `item-${++n}`
+    return id
+  }
+  const addItem = () => {
+    if (list.length >= 48) return
+    const d = ITEM_DEFS.treasure
+    onChange([
+      ...list,
+      { id: makeId(), name: '新道具', symbol: '新', kind: d.kind, color: d.color, weight: 5, description: d.description, effect: 'treasure' },
+    ])
+  }
+  const removeItem = (i: number) => onChange(list.filter((_, idx) => idx !== i))
+  const validColors = ITEM_DEFS.treasure.color
+  return (
+    <div className="w-full space-y-2.5 py-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11.5px] text-muted-foreground">
+          {list.length === 0 ? '目录为空：本世界不再随机生成道具' : `共 ${list.length} 种道具 · 按权重随机生成`}
+        </div>
+        <div className="flex items-center gap-1.5">
+          {list.length > 0 && (
+            <Button variant="ghost" size="xs" disabled={disabled} onClick={() => onChange(defaultItemPool())}>
+              <RotateCcw /> 恢复默认
+            </Button>
+          )}
+          <Button variant="outline" size="xs" disabled={disabled || list.length >= 48} onClick={addItem}>
+            <Plus /> 添加道具
+          </Button>
+        </div>
+      </div>
+      {list.map((it, i) => (
+        <div key={`${it.id}-${i}`} className="rounded-xl border border-border/70 bg-background/50 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className="grid size-8 shrink-0 place-items-center rounded-lg border text-[13px] font-bold"
+              style={{ color: it.color || validColors, borderColor: `${it.color || validColors}55`, background: `${it.color || validColors}1a` }}
+            >
+              {Array.from(it.symbol || '?')[0] ?? '?'}
+            </span>
+            <Input
+              value={it.name}
+              disabled={disabled}
+              maxLength={24}
+              onChange={(e) => patch(i, { name: e.target.value })}
+              className="h-9 min-w-0 flex-1 text-[13px]"
+              placeholder="名称"
+              aria-label={`道具 ${i + 1} 名称`}
+            />
+            <Button variant="ghost" size="icon-sm" disabled={disabled} onClick={() => removeItem(i)} title="删除道具" aria-label={`删除道具 ${it.name}`}>
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <label className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/50 px-2 py-1.5">
+              <span className="shrink-0 text-[10.5px] text-muted-foreground">符号</span>
+              <Input
+                value={it.symbol}
+                disabled={disabled}
+                maxLength={2}
+                onChange={(e) => patch(i, { symbol: Array.from(e.target.value.trim())[0] ?? '' })}
+                className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-center text-[12px] shadow-none focus-visible:ring-0"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/50 px-2 py-1.5">
+              <span className="shrink-0 text-[10.5px] text-muted-foreground">颜色</span>
+              <input
+                type="color"
+                value={/^#[0-9a-fA-F]{6}$/.test(it.color) ? it.color : validColors}
+                disabled={disabled}
+                onChange={(e) => patch(i, { color: e.target.value })}
+                className="color-input h-6 min-w-0 flex-1 cursor-pointer rounded"
+                aria-label={`道具 ${it.name} 颜色`}
+              />
+            </label>
+            <label className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/50 px-2 py-1.5">
+              <span className="shrink-0 text-[10.5px] text-muted-foreground">权重</span>
+              <Input
+                inputMode="numeric"
+                value={String(it.weight)}
+                disabled={disabled}
+                onChange={(e) => {
+                  const n = Number(e.target.value.replace(/[^\d]/g, ''))
+                  patch(i, { weight: clamp(Number.isFinite(n) ? n : 1, 1, 100) })
+                }}
+                className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-center text-[12px] shadow-none focus-visible:ring-0"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/50 px-2 py-1.5">
+              <span className="shrink-0 text-[10.5px] text-muted-foreground">持续</span>
+              <Input
+                inputMode="decimal"
+                value={it.duration === undefined ? '' : String(it.duration)}
+                disabled={disabled}
+                placeholder="无"
+                onChange={(e) => {
+                  const raw = e.target.value.trim()
+                  if (raw === '') { const { duration: _d, ...rest } = it; void _d; onChange(list.map((x, idx) => (idx === i ? rest as ItemSpec : x))); return }
+                  const n = Number(raw)
+                  if (Number.isFinite(n)) patch(i, { duration: Math.max(0.5, Math.min(120, Math.round(n * 10) / 10)) })
+                }}
+                className="h-7 min-w-0 flex-1 border-0 bg-transparent px-1 text-center text-[12px] shadow-none focus-visible:ring-0"
+              />
+              <span className="shrink-0 text-[10px] text-muted-foreground">秒</span>
+            </label>
+          </div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-[130px_minmax(0,1fr)]">
+            <Select
+              value={it.kind}
+              options={ITEM_KINDS.map((k) => ({ value: k, label: ITEM_KIND_LABELS[k] }))}
+              onValueChange={(v) => patch(i, { kind: v as ItemSpec['kind'] })}
+              disabled={disabled}
+              className="h-9"
+            />
+            <Select
+              value={it.effect}
+              options={ITEM_LIST.map((d) => ({ value: d.id, label: `效果 · ${d.name}` }))}
+              onValueChange={(v) => patch(i, { effect: v as ItemId })}
+              disabled={disabled}
+              className="h-9"
+            />
+          </div>
+          <Input
+            value={it.description}
+            disabled={disabled}
+            maxLength={140}
+            onChange={(e) => patch(i, { description: e.target.value })}
+            className="mt-2 h-9 text-[12px]"
+            placeholder="拾取时的说明文字"
+            aria-label={`道具 ${it.name} 说明`}
+          />
+        </div>
+      ))}
+      <p className="text-[11px] leading-relaxed text-muted-foreground/75">
+        每种道具由「名称、符号、颜色、类型、权重、持续时间、说明、生效效果」组成；权重越高越常刷出，删除后不再出现。
+      </p>
+    </div>
+  )
+}
+
+function StringListEditor({
+  items, onChange, disabled,
+}: {
+  items: string[]
+  onChange: (next: string[]) => void
+  disabled?: boolean
+}) {
+  const list = Array.isArray(items) ? items : []
+  return (
+    <div className="w-full space-y-2 py-1">
+      {list.map((text, i) => (
+        <div key={i} className="flex items-center gap-1.5">
+          <span className="mono w-5 shrink-0 text-center text-[10px] text-muted-foreground/60">{i + 1}</span>
+          <Input
+            value={text}
+            disabled={disabled}
+            maxLength={60}
+            onChange={(e) => onChange(list.map((x, idx) => (idx === i ? e.target.value : x)))}
+            className="h-9 min-w-0 flex-1 text-[12.5px]"
+            placeholder="一句内心独白"
+            aria-label={`独白 ${i + 1}`}
+          />
+          <Button variant="ghost" size="icon-sm" disabled={disabled} onClick={() => onChange(list.filter((_, idx) => idx !== i))} title="删除这条独白" aria-label={`删除独白 ${i + 1}`}>
+            <Trash2 className="size-4" />
+          </Button>
+        </div>
+      ))}
+      <Button variant="outline" size="xs" disabled={disabled || list.length >= 16} onClick={() => onChange([...list, ''])}>
+        <Plus /> 添加独白
+      </Button>
+      <p className="text-[11px] leading-relaxed text-muted-foreground/75">发现幻影时随机说出其中一句；留空或删空后使用默认独白。</p>
+    </div>
+  )
+}
+
+function TextFieldEditor({
+  value, onChange, disabled, placeholder, maxLength = 80,
+}: {
+  value: string
+  onChange: (next: string) => void
+  disabled?: boolean
+  placeholder?: string
+  maxLength?: number
+}) {
+  return (
+    <Input
+      value={value}
+      disabled={disabled}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      onChange={(e) => onChange(e.target.value)}
+      className="h-10 w-full max-w-[430px] text-[12.5px]"
+    />
+  )
+}
+
 function FieldRow({
   field, effective, value, onChange, disabled, lockRanked,
 }: {
@@ -570,6 +941,65 @@ function FieldRow({
       </div>
     )
   }
+  if (key === 'overlapWorlds') {
+    return (
+      <div className="border-b py-3 last:border-b-0">
+        <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
+          重合的世界 <BalanceTag fieldKey="overlapWorlds" locked={rankedLocked} />
+        </div>
+        <OverlapWorldsEditor
+          worlds={(effective.overlapWorlds ?? []) as OverlapWorldSpec[]}
+          onChange={(next) => set(next)}
+          disabled={controlDisabled}
+        />
+      </div>
+    )
+  }
+  if (key === 'itemPool') {
+    return (
+      <div className="border-b py-3 last:border-b-0">
+        <div className="mb-1 flex items-center gap-2 text-[13px] font-medium">
+          道具目录 <BalanceTag fieldKey="itemPool" locked={rankedLocked} />
+        </div>
+        <ItemPoolEditor
+          items={effective.itemPool ?? []}
+          onChange={(next) => set(next)}
+          disabled={controlDisabled}
+        />
+      </div>
+    )
+  }
+  if (field.type === 'stringList') {
+    return (
+      <div className="border-b py-3 last:border-b-0">
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-[13px] font-medium">
+          {field.label} <BalanceTag fieldKey={key} locked={rankedLocked} />
+        </div>
+        {field.help && <p className="mb-1.5 max-w-[430px] text-[11px] leading-relaxed text-muted-foreground/70">{field.help}</p>}
+        <StringListEditor
+          items={(effective[key] as string[]) ?? []}
+          onChange={(next) => set(next)}
+          disabled={controlDisabled}
+        />
+      </div>
+    )
+  }
+  if (field.type === 'text') {
+    return (
+      <div className="border-b py-3 last:border-b-0">
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-[13px] font-medium">
+          {field.label} <BalanceTag fieldKey={key} locked={rankedLocked} />
+        </div>
+        {field.help && <p className="mb-1.5 max-w-[430px] text-[11px] leading-relaxed text-muted-foreground/70">{field.help}</p>}
+        <TextFieldEditor
+          value={String(effective[key] ?? '')}
+          onChange={(next) => set(next)}
+          disabled={controlDisabled}
+          placeholder="这好像是我的幻觉。"
+        />
+      </div>
+    )
+  }
   if (key === 'infiniteNextCount') {
     return (
       <div className="border-b py-3 last:border-b-0">
@@ -601,7 +1031,7 @@ function FieldRow({
               disabled={controlDisabled || (field.key === 'sprintMultiplier' ? false : false)}
               onValueChange={(v) => {
                 const st = field.step ?? 1
-                set(Math.round(v / st) * st)
+                set(Math.round((Math.round(v / st) * st) * 100) / 100)
               }}
               className="max-w-[430px] flex-1"
             />
@@ -616,7 +1046,9 @@ function FieldRow({
                         ? `${Number(effectiveVal).toFixed(1)} 格`
                         : field.key === 'fov'
                           ? `${effectiveVal}°`
-                          : `${effectiveVal}${field.unit ? ` ${field.unit}` : ''}`}
+                          : field.key === 'sensitivity'
+                            ? `×${(Math.round(Number(effectiveVal) * 100) / 100).toFixed(2)}`
+                            : `${effectiveVal}${field.unit ? ` ${field.unit}` : ''}`}
             </span>
           </>
         )}

@@ -1,12 +1,12 @@
 import * as React from 'react'
 import {
-  ArrowDown, ChevronUp, Compass, Eraser, Eye, Flag, Gauge, Ghost, Heart, Home, Keyboard, Layers,
+  ArrowDown, ChevronUp, Compass, Eraser, Eye, EyeOff, Flag, Gauge, Ghost, Heart, Home, Keyboard, Layers,
   MapPin, Pause, Pickaxe, Play, RefreshCw, RotateCcw, RotateCw, Shield, SlidersHorizontal, Sparkles, Star, Target,
   Timer, Trophy, Undo2, Users, X, Zap,
 } from 'lucide-react'
 import { useApp } from '@/lib/app-context'
 import { newSeed, useNet } from '@/lib/net'
-import { MODES, SESSIONS, CONTROL_SECTIONS, INTERFACE_SECTIONS, VISUAL_SECTIONS, applyRankedPlayerSettings, categoryOfKey, combineConfig, featuresFor, fingerprintConfig, isRankedKey, worldConfigOf } from '@/lib/config'
+import { MODES, SESSIONS, CONTROL_SECTIONS, INTERFACE_SECTIONS, VISUAL_SECTIONS, applyRankedPlayerSettings, categoryOfKey, combineConfig, featuresFor, fingerprintConfig, sanityTierRank, worldConfigOf } from '@/lib/config'
 import { pluginFingerprint } from '@/lib/plugins'
 import { clamp, cn, formatTime, uid } from '@/lib/utils'
 import { ConfigForm } from '@/components/ConfigForm'
@@ -56,14 +56,21 @@ export function GameScreen({ payload }: { payload: GameStartPayload }) {
   const retry = React.useCallback(() => {
     setRun((r) => ({ payload: { ...r.payload, seed: newSeed() }, nonce: r.nonce + 1 }))
   }, [])
-  return <GameSession key={run.nonce} payload={run.payload} onRetry={retry} />
+  /** 暂停中修改了配置（含锁定项）：写入新配置并直接新开一局 */
+  const restartWith = React.useCallback((patch: Partial<MazeConfig>) => {
+    setRun((r) => ({
+      payload: { ...r.payload, seed: newSeed(), config: { ...r.payload.config, ...patch } as MazeConfig },
+      nonce: r.nonce + 1,
+    }))
+  }, [])
+  return <GameSession key={run.nonce} payload={run.payload} onRetry={retry} onRestartWith={restartWith} />
 }
 
 /* ------------------------------------------------------------------ */
 /*  session                                                            */
 /* ------------------------------------------------------------------ */
 
-function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry: () => void }) {
+function GameSession({ payload, onRetry, onRestartWith }: { payload: GameStartPayload; onRetry: () => void; onRestartWith: (patch: Partial<MazeConfig>) => void }) {
   const app = useApp()
   const net = useNet()
   const toast = useToast()
@@ -128,6 +135,15 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const [playersOpen, setPlayersOpen] = React.useState(false)
   const [settingsOpen, setSettingsOpen] = React.useState(false)
   const [settingsTab, setSettingsTab] = React.useState<'visual' | 'control' | 'interface'>('visual')
+  const [switchOpen, setSwitchOpen] = React.useState(false)
+  const [switchChoices, setSwitchChoices] = React.useState<{ index: number; name: string; anchors: string[] }[]>([])
+  const [pauseDraft, setPauseDraft] = React.useState<Partial<MazeConfig>>({})
+  const [monologue, setMonologue] = React.useState<{ id: number; text: string; key: boolean } | null>(null)
+  const [blink, setBlink] = React.useState<{ id: number; dur: number } | null>(null)
+  const [blackout, setBlackout] = React.useState(false)
+  const monoIdRef = React.useRef(0)
+  const monoTimeoutRef = React.useRef<number | null>(null)
+  const blinkTimeoutRef = React.useRef<number | null>(null)
   const [telePick, setTelePick] = React.useState(false)
   const [wpTargets, setWpTargets] = React.useState<{ current: MapMark; targets: MapMark[] } | null>(null)
   const [symbol, setSymbol] = React.useState('A')
@@ -137,8 +153,8 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const savedRef = React.useRef(false)
   const dockRef = React.useRef<HTMLDivElement>(null)
 
-  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, settingsOpen, finished: !!result })
-  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, settingsOpen, finished: !!result }
+  const overlayStateRef = React.useRef({ paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, settingsOpen, switchOpen, finished: !!result })
+  overlayStateRef.current = { paused, markOpen, wpOpen, telePick, helpOpen, playersOpen, settingsOpen, switchOpen, finished: !!result }
 
   // 对局中：Toast 抬高到操作栏上方；把操作栏实际高度写给 CSS，按钮换行时也不会遮挡
   React.useEffect(() => {
@@ -156,6 +172,11 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       document.body.classList.remove('in-game')
       root.style.removeProperty('--game-dock-h')
     }
+  }, [])
+
+  React.useEffect(() => () => {
+    if (monoTimeoutRef.current) window.clearTimeout(monoTimeoutRef.current)
+    if (blinkTimeoutRef.current) window.clearTimeout(blinkTimeoutRef.current)
   }, [])
 
   /* ---------------------------- engine ---------------------------- */
@@ -229,6 +250,23 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               netRef.current.sendEvent(e.payload)
             } else if (e.type === 'glitch') {
               setGlitchTick((n) => n + 1)
+            } else if (e.type === 'monologue') {
+              const id = ++monoIdRef.current
+              setMonologue({ id, text: e.text, key: e.key })
+              if (monoTimeoutRef.current) window.clearTimeout(monoTimeoutRef.current)
+              monoTimeoutRef.current = window.setTimeout(() => {
+                setMonologue((m) => (m?.id === id ? null : m))
+              }, e.key ? 3600 : 3000)
+            } else if (e.type === 'blink') {
+              const id = Date.now() + Math.random()
+              const dur = Math.max(40, e.durationMs)
+              setBlink({ id, dur })
+              if (blinkTimeoutRef.current) window.clearTimeout(blinkTimeoutRef.current)
+              blinkTimeoutRef.current = window.setTimeout(() => {
+                setBlink((b) => (b?.id === id ? null : b))
+              }, dur + 80)
+            } else if (e.type === 'blackout') {
+              setBlackout(e.on)
             }
           },
           onFovChange: (fov) => updatePlayerSettingsRef.current({ visual: { fov } }),
@@ -250,6 +288,14 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               openWaypointPicker()
             } else if (a === 'teleFixed') {
               if (!cur.finished) setTelePick(true)
+            } else if (a === 'switchWorld') {
+              if (cur.paused || cur.finished) return
+              const eng = engineRef.current
+              if (!eng) return
+              const choices = eng.getOverlapChoices()
+              if (choices.length <= 1) return
+              setSwitchChoices(choices)
+              setSwitchOpen(true)
             }
           },
         },
@@ -280,16 +326,32 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   React.useEffect(() => {
     if (cfg.sprintControl !== 'button' || cfg.sprintMultiplier <= 1) setSprint(false)
   }, [cfg.sprintControl, cfg.sprintMultiplier])
-  const updateLiveField = React.useCallback((key: keyof MazeConfig, value: unknown) => {
-    if (isRankedKey(key)) {
-      toastRef.current('该项影响平衡，已按开局时的配置锁定；请在开局前于设置或准备页调整', { tone: 'warning' })
-      return
+  /** 暂停面板：所有画面与控制项（含影响平衡的锁定项）先记入草稿，应用后直接新开一局 */
+  const updateDraftField = React.useCallback((key: keyof MazeConfig, value: unknown) => {
+    setPauseDraft((prev) => ({ ...prev, [key]: value }))
+  }, [])
+  const pauseEffective = React.useMemo(() => ({ ...cfg, ...pauseDraft }) as MazeConfig, [cfg, pauseDraft])
+  const pauseDirtyKeys = React.useMemo(
+    () => Object.keys(pauseDraft).filter((k) => JSON.stringify((cfg as unknown as Record<string, unknown>)[k]) !== JSON.stringify((pauseDraft as Record<string, unknown>)[k])),
+    [pauseDraft, cfg],
+  )
+  const applyPauseDraftAndRestart = React.useCallback(() => {
+    const patch: { visual?: Partial<VisualConfig>; control?: Partial<ControlConfig>; interface?: Partial<InterfaceConfig> } = {}
+    const fullPatch: Record<string, unknown> = {}
+    for (const k of pauseDirtyKeys) {
+      const v = (pauseDraft as Record<string, unknown>)[k]
+      fullPatch[k] = v
+      const cat = categoryOfKey(k as keyof MazeConfig)
+      if (cat === 'visual') patch.visual = { ...(patch.visual ?? {}), [k]: v } as Partial<VisualConfig>
+      else if (cat === 'control') patch.control = { ...(patch.control ?? {}), [k]: v } as Partial<ControlConfig>
+      else if (cat === 'interface') patch.interface = { ...(patch.interface ?? {}), [k]: v } as Partial<InterfaceConfig>
     }
-    const cat = categoryOfKey(key)
-    if (cat === 'visual') updatePlayerSettings({ visual: { [key]: value } as Partial<VisualConfig> })
-    else if (cat === 'control') updatePlayerSettings({ control: { [key]: value } as Partial<ControlConfig> })
-    else if (cat === 'interface') updatePlayerSettings({ interface: { [key]: value } as Partial<InterfaceConfig> })
-  }, [updatePlayerSettings])
+    if (patch.visual || patch.control || patch.interface) updatePlayerSettings(patch)
+    setPauseDraft({})
+    setPaused(false)
+    setSettingsOpen(false)
+    onRestartWith(fullPatch as Partial<MazeConfig>)
+  }, [pauseDirtyKeys, pauseDraft, updatePlayerSettings, onRestartWith])
 
   // 联机：同步远端玩家位置 / 远端事件
   React.useEffect(() => {
@@ -320,7 +382,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   }, [])
 
   // 弹层打开时暂停模拟（不影响渲染）
-  const modalOpen = markOpen || wpOpen || telePick || playersOpen
+  const modalOpen = markOpen || wpOpen || telePick || playersOpen || switchOpen
   React.useEffect(() => {
     engineRef.current?.setModalPaused(modalOpen)
   }, [modalOpen])
@@ -347,6 +409,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   const pauseGame = () => {
     if (overlayStateRef.current.finished) return
     engineRef.current?.setPaused(true)
+    setPauseDraft({})
     setPaused(true)
   }
   const resumeGame = () => {
@@ -354,9 +417,11 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
     setPaused(false)
     setHelpOpen(false)
     setSettingsOpen(false)
+    setPauseDraft({})
   }
   const openInGameSettings = () => {
     engineRef.current?.setPaused(true)
+    setPauseDraft({})
     setPaused(true)
     setSettingsTab('visual')
     setSettingsOpen(true)
@@ -402,17 +467,20 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
   /* ---------------------------- derived --------------------------- */
 
   const timeMs = snap?.timeMs ?? 0
-  const progress = snap?.progress ?? 0
   const miniEnabled = cfg.minimapEnabled && !!snap
   const miniMode = minimapModeFor(snap, cfg, false)
   const miniTeleportable = cfg.minimapEnabled && cfg.minimapTeleportEnabled
+  const sanityRank = snap?.overlap ? sanityTierRank(snap.overlap.tier) : -1
   const sanityTone = !snap?.overlap
     ? null
-    : snap.overlap.sanity < 30
+    : sanityRank <= 3
       ? { border: 'border-destructive/40', text: 'text-destructive', bar: 'bg-destructive' }
-      : snap.overlap.sanity < 60
+      : sanityRank === 4
         ? { border: 'border-warning/40', text: 'text-warning', bar: 'bg-warning' }
-        : { border: 'border-violet-500/35', text: 'text-violet-600 dark:text-violet-200', bar: 'bg-violet-500' }
+        : sanityRank === 5
+          ? { border: 'border-amber-400/40', text: 'text-amber-600 dark:text-amber-300', bar: 'bg-amber-500' }
+          : { border: 'border-violet-500/35', text: 'text-violet-600 dark:text-violet-200', bar: 'bg-violet-500' }
+  const currentWorldName = snap?.overlap ? (snap.overlap.worlds[snap.overlap.current]?.name ?? '') : ''
 
   if (fatalError) {
     return (
@@ -440,6 +508,40 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/55 to-transparent" />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black/50 to-transparent" />
       {glitchTick > 0 && <div key={glitchTick} className="animate-glitch pointer-events-none absolute inset-0 bg-white" />}
+
+      {/* 闭眼 / 被动切换黑屏；眨眼动画为纯视觉过渡 */}
+      <div
+        aria-hidden="true"
+        data-eye-overlay=""
+        className="pointer-events-none absolute inset-0 z-[48] bg-black"
+        style={{ opacity: blackout ? 1 : 0, transition: blackout ? 'opacity 60ms linear' : 'opacity 160ms ease-out' }}
+      />
+      {blink && (
+        <div
+          key={blink.id}
+          aria-hidden="true"
+          data-blink-overlay=""
+          className="maze-blink pointer-events-none absolute inset-0 z-[49] bg-black"
+          style={{ animationDuration: `${blink.dur}ms` }}
+        />
+      )}
+
+      {/* 内心独白 */}
+      {monologue && !result && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+6.5rem)] z-[24] flex justify-center px-6">
+          <div
+            key={monologue.id}
+            className={cn(
+              'animate-fade-up max-w-[min(92vw,460px)] rounded-xl border px-4 py-2 text-center text-[13px] leading-relaxed backdrop-blur-md',
+              monologue.key
+                ? 'border-violet-400/40 bg-violet-950/60 text-violet-50 italic shadow-lg'
+                : 'border-border/70 bg-popover/80 text-foreground/80',
+            )}
+          >
+            “{monologue.text}”
+          </div>
+        </div>
+      )}
 
       {/* 准心（本机显示项，不计指纹，可随时开关） */}
       {cfg.crosshairEnabled && !paused && !result && (
@@ -497,15 +599,6 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
           {/* 状态标签 */}
           {snap && snap.started && (
             <div className="flex max-w-full flex-wrap items-center gap-1.5">
-              <div className="glass flex items-center gap-2 rounded-full border border-border py-1 pr-2 pl-2.5">
-                <div className="h-1.5 w-20 overflow-hidden rounded-full bg-foreground/10 sm:w-28">
-                  <div
-                    className="h-full rounded-full transition-[width] duration-200 ease-out"
-                    style={{ width: `${Math.round(clamp(progress, 0, 1) * 100)}%`, background: modeMeta.accent }}
-                  />
-                </div>
-                <span className="w-8 text-right font-mono text-[10px] leading-none text-foreground/55 tabular-nums">{Math.round(clamp(progress, 0, 1) * 100)}%</span>
-              </div>
               {snap.layerCount > 1 && (
                 <Chip icon={<Layers className="size-3" />} tone="sky">第 {snap.layerIndex + 1} / {snap.layerCount} 层</Chip>
               )}
@@ -531,7 +624,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               {snap.overlap && sanityTone && (
                 <span className={cn('panel flex items-center gap-1.5 rounded-full border-border px-2 py-0.5 text-[11px] leading-none whitespace-nowrap', sanityTone.border, sanityTone.text)}>
                   <Gauge className="size-3" />
-                  <span>相位 {'ABCDE'[snap.overlap.dominant] ?? 'A'} · 理智 {Math.round(snap.overlap.sanity)}</span>
+                  <span>{snap.overlap.tierLabel} · {currentWorldName} · 理智 {Math.round(snap.overlap.sanity)}%</span>
                   <span className="h-1.5 w-10 overflow-hidden rounded-full bg-foreground/10">
                     <span className={cn('block h-full rounded-full transition-[width] duration-300', sanityTone.bar)} style={{ width: `${clamp(snap.overlap.sanity, 0, 100)}%` }} />
                   </span>
@@ -656,7 +749,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
         <span>拖动视角</span>
         <span className="mx-0.5 text-foreground/15">·</span>
         <Kbd>Shift</Kbd><span className="text-foreground/35">疾跑</span>
-        {features.overlap && (<><span className="mx-0.5 text-foreground/15">·</span><Kbd>R</Kbd><span className="text-foreground/35">共鸣</span></>)}
+        {features.overlap && (<><span className="mx-0.5 text-foreground/15">·</span><Kbd>R</Kbd><span className="text-foreground/35">切换世界</span></>)}
         <span className="mx-0.5 text-foreground/15">·</span>
         <Kbd>Esc</Kbd><span className="text-foreground/35">暂停</span>
       </div>
@@ -674,8 +767,19 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
               </RollButton>
             </>
           )}
-          {features.overlap && (
-            <RoundBtn label="共鸣 · 切换相位 (R)" short="共鸣" onClick={() => engineRef.current?.cycleResonate()}>
+          {features.overlap && snap?.overlap && (
+            <RoundBtn
+              label={
+                snap.overlap.activeSwitch === 'choose'
+                  ? '切换世界 · 选择一座其他世界 (R)'
+                  : snap.overlap.activeSwitch === 'random'
+                    ? '切换世界 · 随机（可能仍是当前世界）(R)'
+                    : '切换世界（当前理智无法主动切换）'
+              }
+              short="换界"
+              active={snap.overlap.activeSwitch !== 'none'}
+              onClick={() => engineRef.current?.activeSwitch()}
+            >
               <Sparkles className="size-5" />
             </RoundBtn>
           )}
@@ -735,6 +839,39 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
         </div>
       </div>
 
+      {/* ---------------------------- 眨眼 / 闭眼 / 睁眼（纯视觉） ---------------------------- */}
+      {cfg.blinkButtonsEnabled && !paused && !result && (
+        <div className="pointer-events-none absolute top-1/2 left-[max(0.75rem,env(safe-area-inset-left))] z-20 flex -translate-y-1/2 flex-col gap-1.5">
+          <button
+            type="button"
+            {...pressProps(() => engineRef.current?.triggerBlink())}
+            aria-label="眨眼"
+            title="眨眼"
+            className="glass-strong pointer-events-auto flex h-10 touch-none items-center gap-1.5 rounded-full border border-border pr-3 pl-2.5 text-[11px] text-foreground/85 shadow-lg transition active:scale-95"
+          >
+            <Eye className="size-4" /><span>眨眼</span>
+          </button>
+          <button
+            type="button"
+            {...pressProps(() => engineRef.current?.closeEye())}
+            aria-label="闭眼"
+            title="闭眼"
+            className="glass-strong pointer-events-auto flex h-10 touch-none items-center gap-1.5 rounded-full border border-border pr-3 pl-2.5 text-[11px] text-foreground/85 shadow-lg transition active:scale-95"
+          >
+            <EyeOff className="size-4" /><span>闭眼</span>
+          </button>
+          <button
+            type="button"
+            {...pressProps(() => engineRef.current?.openEye())}
+            aria-label="睁眼"
+            title="睁眼"
+            className="glass-strong pointer-events-auto flex h-10 touch-none items-center gap-1.5 rounded-full border border-border pr-3 pl-2.5 text-[11px] text-foreground/85 shadow-lg transition active:scale-95"
+          >
+            <Eye className="size-4" /><span>睁眼</span>
+          </button>
+        </div>
+      )}
+
       {/* ------------------------------ 暂停 ------------------------------ */}
       {paused && !result && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-popover/85 p-4 backdrop-blur-md">
@@ -761,11 +898,20 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
             <div className="scrollbar-thin max-h-[74dvh] overflow-y-auto p-5">
               <div className="grid grid-cols-3 gap-2">
                 <StatTile label={sessionMeta.timed ? '已用时' : '用时'} value={sessionMeta.timed ? formatTime(timeMs, false) : '不计时'} />
-                <StatTile label="完成度" value={`${Math.round(clamp(progress, 0, 1) * 100)}%`} />
-                <StatTile
-                  label={sessionMeta.scored ? '当前得分' : '对局模式'}
-                  value={sessionMeta.scored ? String(snap?.liveScore.total ?? 0) : sessionMeta.name.replace('模式', '')}
-                />
+                {snap?.overlap ? (
+                  <>
+                    <StatTile label="当前世界" value={currentWorldName || '—'} />
+                    <StatTile label={`理智 · ${snap.overlap.tierLabel}`} value={`${Math.round(snap.overlap.sanity)}%`} />
+                  </>
+                ) : (
+                  <>
+                    <StatTile label="层数" value={snap ? `${snap.layerIndex + 1} / ${snap.layerCount}` : '—'} />
+                    <StatTile
+                      label={sessionMeta.scored ? '当前得分' : '对局模式'}
+                      value={sessionMeta.scored ? String(snap?.liveScore.total ?? 0) : sessionMeta.name.replace('模式', '')}
+                    />
+                  </>
+                )}
               </div>
               <div className="mt-4 grid gap-2">
                 <Button className="h-11 w-full" onClick={resumeGame}>
@@ -786,7 +932,7 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                   onClick={() => { setHelpOpen(false); setSettingsOpen((v) => !v) }}
                   className="mt-1 flex w-full items-center justify-between rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-left text-sm text-foreground/75 transition hover:bg-accent"
                 >
-                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-foreground/50" />画面与控制<span className="text-[11px] text-foreground/40">本机项实时生效 · 平衡项开局锁定</span></span>
+                  <span className="flex items-center gap-2"><SlidersHorizontal className="size-4 text-foreground/50" />画面与控制<span className="text-[11px] text-foreground/40">可修改全部画面与控制项 · 应用后新开一局</span></span>
                   <ChevronUp className={cn('size-4 text-foreground/40 transition-transform', !settingsOpen && 'rotate-180')} />
                 </button>
                 {settingsOpen && (
@@ -812,17 +958,32 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
                       <ConfigForm
                         key={settingsTab}
                         mode={mode}
-                        value={{}}
-                        effective={cfg}
-                        onChange={updateLiveField}
+                        value={pauseDraft}
+                        effective={pauseEffective}
+                        onChange={updateDraftField}
                         sections={settingsTab === 'visual' ? VISUAL_SECTIONS : settingsTab === 'control' ? CONTROL_SECTIONS : INTERFACE_SECTIONS}
                         defaultOpen={[settingsTab === 'visual' ? 'visual' : settingsTab === 'control' ? 'control' : 'minimap']}
                         allowCollapse={false}
                         sectionLayout="chips"
-                        lockRanked
                       />
                     </div>
-                    <p className="mt-2 text-[10.5px] leading-relaxed text-foreground/45">本机项（灵敏度、FOV、双指缩放、配色、视角摇晃、准心等）立即保存并生效，不改变本局指纹；影响平衡的项（疾跑、小地图等）按开局配置锁定，需在开局前于设置或准备页调整；世界配置的临时调整请在准备页「临时调整」中进行。</p>
+                    {pauseDirtyKeys.length > 0 ? (
+                      <div className="mt-2.5 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2.5">
+                        <div className="text-[11.5px] leading-relaxed text-foreground/80">
+                          已修改 <b className="font-semibold">{pauseDirtyKeys.length}</b> 项（含影响平衡的配置）。修改需新开一局才会生效，本局进度不保留。
+                        </div>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <Button className="h-9 text-[12px]" onClick={applyPauseDraftAndRestart}>
+                            <RefreshCw className="size-3.5" />应用并新开一局
+                          </Button>
+                          <Button variant="outline" className="h-9 text-[12px]" onClick={resumeGame}>
+                            <RotateCcw className="size-3.5" />恢复修改并回到游戏
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-[10.5px] leading-relaxed text-foreground/45">这里可以修改任意画面与控制项（包括通常锁定的影响平衡项）。修改后点「应用并新开一局」直接按新配置开始新对局；点「恢复修改并回到游戏」则丢弃修改继续当前对局。世界配置的临时调整请在准备页「临时调整」中进行。</p>
+                    )}
                   </div>
                 )}
                 <button
@@ -1150,7 +1311,48 @@ function GameSession({ payload, onRetry }: { payload: GameStartPayload; onRetry:
       </Sheet>
 
       {/* ------------------------------ 定点传送 ------------------------------ */}
-      <Dialog open={telePick} onClose={() => setTelePick(false)} className="max-w-[430px]">
+      <Dialog open={switchOpen} onClose={() => setSwitchOpen(false)} className="max-w-[430px]">
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2"><Sparkles className="size-4 text-brand" />切换到另一座世界</DialogTitle>
+        <DialogDescription>
+          理智满溢时可以选定除当前世界外的一座世界切换。锚点只有你在那座世界曾留下的路标，随机选中其一；没有路标也不会有任何特殊提示。
+        </DialogDescription>
+      </DialogHeader>
+      <DialogBody>
+        <div className="space-y-2 py-1">
+          {switchChoices.map((c) => (
+            <button
+              key={c.index}
+              type="button"
+              onClick={() => {
+                setSwitchOpen(false)
+                engineRef.current?.switchWorldTo(c.index)
+              }}
+              className="press flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card/70 px-3.5 py-3 text-left transition hover:bg-accent"
+            >
+              <span className="text-sm font-medium">{c.name}</span>
+              <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                {c.anchors.length > 0 ? (
+                  <>
+                    <Flag className="size-3.5" />
+                    {c.anchors.slice(0, 6).map((sym, i) => (
+                      <span key={i} className="grid size-5 place-items-center rounded-md bg-muted text-[10px] font-semibold text-foreground/75">{sym}</span>
+                    ))}
+                  </>
+                ) : (
+                  <span>没有路标</span>
+                )}
+              </span>
+            </button>
+          ))}
+        </div>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="outline" onClick={() => setSwitchOpen(false)}>暂不切换</Button>
+      </DialogFooter>
+    </Dialog>
+
+    <Dialog open={telePick} onClose={() => setTelePick(false)} className="max-w-[430px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><MapPin className="size-4 text-brand" />定点传送</DialogTitle>
           <DialogDescription>在地图上选择一处<strong className="font-medium text-foreground/80">已经探索过</strong>的可通行格子，立即传送过去。追猎者不会因此停下。</DialogDescription>
@@ -1467,7 +1669,7 @@ function ControlsHelp({ features, cfg, online }: { features: Features; cfg: Maze
   }
   if (features.infinite) rows.push(['底部「上一段」', '返回上一段已建好的回廊；小地图会标出上一段的位置'])
   if (cfg.playerTeleportEnabled) rows.push(['底部「同行」', '联机时传送到其他玩家身边的空地（计入传送次数）'])
-  if (features.overlap) rows.push([<span><Kbd>R</Kbd></span>, '共鸣：切换到下一个相位'])
+  if (features.overlap) rows.push([<span><Kbd>R</Kbd></span>, '主动切换世界：满理智/超限时选择一座其他世界；高理智时随机切换（可能仍是当前世界）'])
   if (features.sixDof) rows.push([<><Kbd>Z</Kbd><Kbd>C</Kbd> / 翻滚键</>, '向左 / 向右滚转；抬高视角即可飞越墙顶'])
   if (cfg.minimapEnabled && cfg.minimapTeleportEnabled) rows.push(['点击小地图', '传送到所选的可通行格子'])
   rows.push([<span><Kbd>Esc</Kbd></span>, '暂停 / 继续'])
@@ -1523,8 +1725,8 @@ function statChips(stats: RunStats, features: Features): string[] {
   if (stats.miscPickups > 0) out.push(`道具 ${stats.miscPickups}`)
   if (stats.pickaxeBreaks > 0) out.push(`破墙 ${stats.pickaxeBreaks}`)
   if (stats.layersCount > 1) out.push(`${stats.layersCount} 层`)
-  if (features.overlap) out.push(`理智 ${Math.round(stats.sanityLeft)}`)
-  if (stats.resonances > 0) out.push(`共鸣 ${stats.resonances}`)
+  if (features.overlap) out.push(`理智 ${Math.round(stats.sanityLeft)}%`)
+  if (stats.resonances > 0) out.push(`世界切换 ${stats.resonances} 次`)
   if (stats.stagesCleared > 0) out.push(`扩建 ${stats.stagesCleared} 段`)
   if (stats.teleports > 0) out.push(`传送 ${stats.teleports} 次`)
   return out
