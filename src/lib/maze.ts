@@ -700,6 +700,9 @@ export function generateMaze(
   const exit: [number, number] = [w - 2, 1]
   grid[start[1] * w + start[0]] = 0
   grid[exit[1] * w + exit[0]] = 0
+  // 外层入口 / 出口开口：紧邻起点与终点的外圈边界打开（像示例一样形成门洞）
+  grid[(h - 2) * w + 0] = 0
+  grid[1 * w + (w - 1)] = 0
 
   const maze: MazeData = {
     w, h, grid, start, exit,
@@ -800,20 +803,20 @@ export function inBounds(w: number, h: number, x: number, z: number) {
   return x >= 0 && z >= 0 && x < w && z < h
 }
 
-export function isWall(maze: MazeData, x: number, z: number) {
-  if (x < 0 || z < 0 || x >= maze.w || z >= maze.h) return true
+export function isWall(maze: MazeData, x: number, z: number, boundarySolid = true) {
+  if (x < 0 || z < 0 || x >= maze.w || z >= maze.h) return boundarySolid
   return maze.grid[z * maze.w + x] === 1
 }
 
-/** 圆与网格墙的碰撞检测 */
-export function collides(maze: MazeData, x: number, z: number, radius: number) {
+/** 圆与网格墙的碰撞检测（boundarySolid=false 时界域外视为开放空间，可离开迷宫绕行） */
+export function collides(maze: MazeData, x: number, z: number, radius: number, boundarySolid = true) {
   const minX = Math.floor(x - radius)
   const maxX = Math.floor(x + radius)
   const minZ = Math.floor(z - radius)
   const maxZ = Math.floor(z + radius)
   for (let cz = minZ; cz <= maxZ; cz++) {
     for (let cx = minX; cx <= maxX; cx++) {
-      if (!isWall(maze, cx, cz)) continue
+      if (!isWall(maze, cx, cz, boundarySolid)) continue
       const nx = clamp(x, cx, cx + 1)
       const nz = clamp(z, cz, cz + 1)
       const dx = x - nx
@@ -829,14 +832,14 @@ export function collides(maze: MazeData, x: number, z: number, radius: number) {
  * 找到圆与每个墙格 AABB 的最近点，若重叠就沿最近点法线把圆心推出，
  * 推出后仍保留切向位移，因此贴墙移动会自然滑动。
  */
-export function resolveCircle(maze: MazeData, x: number, z: number, radius: number): [number, number] {
+export function resolveCircle(maze: MazeData, x: number, z: number, radius: number, boundarySolid = true): [number, number] {
   const minX = Math.floor(x - radius)
   const maxX = Math.floor(x + radius)
   const minZ = Math.floor(z - radius)
   const maxZ = Math.floor(z + radius)
   for (let cz = minZ; cz <= maxZ; cz++) {
     for (let cx = minX; cx <= maxX; cx++) {
-      if (!isWall(maze, cx, cz)) continue
+      if (!isWall(maze, cx, cz, boundarySolid)) continue
       const nx = clamp(x, cx, cx + 1)
       const nz = clamp(z, cz, cz + 1)
       const dx = x - nx
@@ -888,29 +891,6 @@ export function collectOpenCells(maze: MazeData, filter?: (x: number, z: number,
   return out
 }
 
-/** 追踪一条从 start 到 exit 的最短路径（返回网格坐标序列） */
-export function tracePath(maze: MazeData): [number, number][] {
-  const { w, dist } = maze
-  const out: [number, number][] = []
-  let x = maze.start[0]
-  let z = maze.start[1]
-  let guard = w * maze.h
-  while (guard-- > 0) {
-    out.push([x, z])
-    const d = dist[z * w + x]
-    if (d <= 0) break
-    let moved = false
-    const nbrs: [number, number][] = [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]
-    for (const [nx, nz] of nbrs) {
-      const ni = nz * w + nx
-      if (ni < 0 || ni >= dist.length) continue
-      if (dist[ni] === d - 1) { x = nx; z = nz; moved = true; break }
-    }
-    if (!moved) break
-  }
-  return out
-}
-
 /** 在网格上做一次约 n 步的随机游走，返回可达的开阔格 */
 export function pickCells(maze: MazeData, count: number, seed: number, opts?: { exclude?: Set<number>; minDistFromStart?: number; minDistFromExit?: number; minExitDist?: number }): [number, number][] {
   const rng = makeRng(seed)
@@ -928,136 +908,6 @@ export function pickCells(maze: MazeData, count: number, seed: number, opts?: { 
     const t = cells[i]; cells[i] = cells[j]; cells[j] = t
   }
   return cells.slice(0, Math.min(count, cells.length))
-}
-
-/* ------------------------------------------------------------------ */
-/*  overlap field                                                      */
-/* ------------------------------------------------------------------ */
-
-export interface OverlapStrand {
-  idx: number
-  maze: MazeData
-  /** 以世界分辨率记录的“保证可通”路径格（1 = 强制开放） */
-  pathMask: Uint8Array
-  accent: string
-  scaleX: number
-  scaleY: number
-}
-
-export interface OverlapField {
-  w: number
-  h: number
-  strands: OverlapStrand[]
-  start: [number, number]
-  exit: [number, number]
-}
-
-export const STRAND_COLORS = ['#c49bff', '#57d3c2', '#ff9f6b', '#7fb2ff', '#f176a8']
-
-export function buildOverlapField(w: number, h: number, count: number, algorithm: AlgorithmId, seed: number, params?: Record<string, number>): OverlapField {
-  const rng = makeRng((seed ^ 0x51f15e) >>> 0)
-  const base = generateMaze(w, h, algorithm, seed, params)
-  const strands: OverlapStrand[] = [
-    {
-      idx: 0,
-      maze: base,
-      pathMask: new Uint8Array(w * h),
-      accent: STRAND_COLORS[0],
-      scaleX: 1,
-      scaleY: 1,
-    },
-  ]
-  for (let i = 1; i < count; i++) {
-    // 尺寸映射比例彼此不同：一座更“横向”，一座更“纵向”，一座整体放大
-    const mode = i % 3
-    let fw: number
-    let fh: number
-    if (mode === 1) { fw = 1.08 + rng() * 0.26; fh = 0.78 + rng() * 0.16 }
-    else if (mode === 2) { fw = 0.8 + rng() * 0.16; fh = 1.1 + rng() * 0.26 }
-    else { fw = 1.12 + rng() * 0.2; fh = 1.12 + rng() * 0.2 }
-    const sw = clamp(Math.round((w * fw) / 2) * 2 + 1, 21, 999)
-    const sh = clamp(Math.round((h * fh) / 2) * 2 + 1, 21, 999)
-    const maze = generateMaze(sw, sh, algorithm, (seed + i * 7919) >>> 0, params)
-    const pathMask = new Uint8Array(w * h)
-    // 把该迷宫的解法路径投回世界分辨率，保证任何主导相位都不会死局
-    const path = tracePath(maze)
-    for (const [px, pz] of path) {
-      const wx = clamp(Math.floor((px * w) / sw), 0, w - 1)
-      const wz = clamp(Math.floor((pz * h) / sh), 0, h - 1)
-      pathMask[wz * w + wx] = 1
-      // 同时补上相邻格，避免尺度压缩时出现对角断点
-      for (const [dx, dz] of [[1, 0], [0, 1], [1, 1], [-1, 1]] as const) {
-        const nx = wx + dx; const nz = wz + dz
-        if (nx >= 0 && nz >= 0 && nx < w && nz < h) pathMask[nz * w + nx] = 1
-      }
-    }
-    strands.push({
-      idx: i,
-      maze,
-      pathMask,
-      accent: STRAND_COLORS[i % STRAND_COLORS.length],
-      scaleX: sw / w,
-      scaleY: sh / h,
-    })
-  }
-  const start: [number, number] = [base.start[0], base.start[1]]
-  const exit: [number, number] = [base.exit[0], base.exit[1]]
-  for (const s of strands) {
-    s.pathMask[start[1] * w + start[0]] = 1
-    s.pathMask[exit[1] * w + exit[0]] = 1
-    // 起点与终点周围一圈保持开放，避免被卡在墙里
-    for (const [cx, cz] of [start, exit]) {
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const nx = cx + dx; const nz = cz + dz
-        if (nx > 0 && nz > 0 && nx < w - 1 && nz < h - 1) {
-          // 仅当该相邻格不是外墙时开放；视觉上形成一个小门厅
-        }
-      }
-    }
-  }
-  return { w, h, strands, start, exit }
-}
-
-/** 世界整数格 (x,z) 在指定相位中是否为墙 */
-export function overlapWallAt(field: OverlapField, strandIdx: number, x: number, z: number): boolean {
-  const s = field.strands[strandIdx]
-  if (!s) return true
-  if (x < 0 || z < 0 || x >= field.w || z >= field.h) return true
-  const m = s.maze
-  const sx = Math.min(m.w - 1, Math.floor((x * m.w) / field.w))
-  const sz = Math.min(m.h - 1, Math.floor((z * m.h) / field.h))
-  if (s.pathMask[z * field.w + x]) return false
-  return m.grid[sz * m.w + sx] === 1
-}
-
-/** 将某个相位的世界分辨率墙体物化为 MazeData，用于碰撞与 BFS */
-export function materializeOverlap(field: OverlapField, strandIdx: number): MazeData {
-  const { w, h } = field
-  const grid = new Uint8Array(w * h)
-  for (let z = 0; z < h; z++) {
-    for (let x = 0; x < w; x++) {
-      grid[z * w + x] = overlapWallAt(field, strandIdx, x, z) ? 1 : 0
-    }
-  }
-  grid[field.start[1] * w + field.start[0]] = 0
-  grid[field.exit[1] * w + field.exit[0]] = 0
-  // 确保外墙完整
-  for (let x = 0; x < w; x++) { grid[x] = 1; grid[(h - 1) * w + x] = 1 }
-  for (let z = 0; z < h; z++) { grid[z * w] = 1; grid[z * w + w - 1] = 1 }
-  grid[field.start[1] * w + field.start[0]] = 0
-  grid[field.exit[1] * w + field.exit[0]] = 0
-  const maze: MazeData = {
-    w, h, grid,
-    start: field.start,
-    exit: field.exit,
-    dist: new Int32Array(0),
-    pathCells: 0,
-    shortest: 0,
-    algorithm: 'dfs',
-    seed: strandIdx,
-  }
-  reopenMaze(maze)
-  return maze
 }
 
 export function nearestOpenCell(maze: MazeData, cx: number, cz: number, maxRadius = 24): [number, number] | null {

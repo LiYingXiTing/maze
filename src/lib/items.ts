@@ -15,6 +15,19 @@ export type ItemId =
   | 'magnet'
   | 'echo'
 
+/** 道具目录中的一条道具定义（可自定义：effect 决定拾取后执行哪套内置效果） */
+export interface ItemSpec {
+  id: string
+  name: string
+  symbol: string
+  kind: ItemKind
+  color: string
+  weight: number
+  duration?: number
+  description: string
+  effect: ItemId
+}
+
 export interface ItemDef {
   id: ItemId
   name: string
@@ -44,16 +57,71 @@ export const ITEM_DEFS: Record<ItemId, ItemDef> = {
 }
 
 export const ITEM_LIST = Object.values(ITEM_DEFS)
+export const ITEM_KINDS: ItemKind[] = ['buff', 'debuff', 'utility', 'treasure']
+export const ITEM_KIND_LABELS: Record<ItemKind, string> = {
+  buff: '增益',
+  debuff: '减益',
+  utility: '功能',
+  treasure: '宝物',
+}
 
-export function randomItemId(rng: () => number): ItemId {
-  let total = 0
-  for (const it of ITEM_LIST) total += it.weight
-  let r = rng() * total
-  for (const it of ITEM_LIST) {
-    r -= it.weight
-    if (r <= 0) return it.id
+export function isItemId(v: unknown): v is ItemId {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(ITEM_DEFS, v)
+}
+
+/** 默认道具目录：所有内置道具各一条，效果指向自身 */
+export function defaultItemPool(): ItemSpec[] {
+  return ITEM_LIST.map((def) => ({ ...def, effect: def.id }))
+}
+
+function sanitizeItemSpec(raw: unknown, index: number, used: Set<string>): ItemSpec | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Partial<ItemSpec> & Record<string, unknown>
+  const effect: ItemId = isItemId(r.effect) ? r.effect : isItemId(r.id) ? r.id : 'treasure'
+  const fallback = ITEM_DEFS[effect]
+  let id = typeof r.id === 'string' && r.id.trim() ? r.id.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) : `item-${index + 1}`
+  while (used.has(id)) id = `${id}_${Math.floor(Math.random() * 90 + 10)}`
+  used.add(id)
+  const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 24) : fallback.name
+  const symbol = typeof r.symbol === 'string' && r.symbol.trim() ? Array.from(r.symbol.trim())[0]!.slice(0, 2) : fallback.symbol
+  const kind: ItemKind = ITEM_KINDS.includes(r.kind as ItemKind) ? (r.kind as ItemKind) : fallback.kind
+  const color = typeof r.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(r.color) ? r.color.toLowerCase() : fallback.color
+  const weight = Math.max(1, Math.min(100, Math.round(Number.isFinite(Number(r.weight)) ? Number(r.weight) : fallback.weight)))
+  const durationNum = r.duration === undefined ? fallback.duration : Number(r.duration)
+  const duration = durationNum !== undefined && Number.isFinite(durationNum) && durationNum > 0
+    ? Math.max(0.5, Math.min(120, Math.round(durationNum * 10) / 10))
+    : undefined
+  const description = typeof r.description === 'string' && r.description.trim() ? r.description.trim().slice(0, 140) : fallback.description
+  return { id, name, symbol, kind, color, weight, ...(duration !== undefined ? { duration } : {}), description, effect }
+}
+
+/** 规范化道具目录：非数组时回落默认；空数组合法（表示该世界不再生成道具） */
+export function normalizeItemPool(input: unknown): ItemSpec[] {
+  if (!Array.isArray(input)) return defaultItemPool()
+  const used = new Set<string>()
+  const out: ItemSpec[] = []
+  for (let i = 0; i < input.length && out.length < 48; i++) {
+    const spec = sanitizeItemSpec(input[i], i, used)
+    if (spec) out.push(spec)
   }
-  return 'treasure'
+  return out
+}
+
+export function itemSpecOf(catalog: ItemSpec[], id: string): ItemSpec {
+  return catalog.find((it) => it.id === id) ?? catalog.find((it) => it.effect === id) ?? catalog[0] ?? { ...ITEM_DEFS.treasure, id: 'treasure', effect: 'treasure' }
+}
+
+/** 按权重随机挑选一件目录道具；目录为空时返回 null */
+export function randomItemFromCatalog(rng: () => number, catalog: ItemSpec[]): ItemSpec | null {
+  if (catalog.length === 0) return null
+  let total = 0
+  for (const it of catalog) total += Math.max(0.001, it.weight)
+  let r = rng() * total
+  for (const it of catalog) {
+    r -= Math.max(0.001, it.weight)
+    if (r <= 0) return it
+  }
+  return catalog[catalog.length - 1]
 }
 
 /** 主动/被动效果名称查找 */

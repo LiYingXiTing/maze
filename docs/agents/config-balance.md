@@ -25,12 +25,12 @@
 
 | 位置 | 作用 |
 | --- | --- |
-| `src/lib/balance.ts` | **单一事实来源**：`BALANCE_ANGLES`（角度、权重、锚点）、`FIELD_BALANCE`（51 个字段的归属 + 六角度等级 + 判定理由）、`BALANCE_THRESHOLD`、`BALANCE_MATERIAL_LEVEL`、`scoreBalance`、`balanceVerdictOf`、`isRankedKey`、`RANKED_KEYS`、`LOCAL_KEYS`。TypeScript 用 `Record<keyof MazeConfig, FieldBalance>` 强制字段无遗漏。 |
-| `src/lib/config.ts` | `rankedConfigOf(cfg)` 按 `RANKED_KEYS` 投影指纹字段（`layers` 只取逐层宽高，自动参差归一为 `null`）；`fingerprintConfig` v4 只对投影结果 + 玩法 + 模式 + 插件做哈希；`localPlayerFieldsOf` 投影非平衡玩家项；`applyRankedPlayerSettings` 用于联机统一房主下发的平衡项。 |
-| `src/lib/engine.ts` | `applyLiveConfig` 只应用 `LOCAL_KEYS`（与灵敏度），忽略世界配置与影响平衡的玩家配置，保证局内无法通过改配置绕过指纹。画面触控按 `touchPointers` 维护多指：单指环顾；双指且 `pinchFovEnabled` 时按两指间距比例在 55°–115° 调解 FOV 并通过 `onFovChange` 写回玩家视觉配置（不计指纹）；关闭该开关时多指仍由首指环顾。 |
-| `src/screens/GameScreen.tsx` | 开局时从负载固定影响平衡的玩家配置（联机用 `applyRankedPlayerSettings` 采用房主值）；`updateLiveField` 拒绝修改 `isRankedKey` 的字段；游戏内「画面与控制」面板传 `lockRanked` 禁用平衡项。`pressProps` 让对局按钮在 pointerdown 触发，支持一根手指移动 / 环顾时另一根手指点暂停、标记、疾跑、小地图等；准心为 `crosshairEnabled` 的本机 HUD 叠加层。 |
+| `src/lib/balance.ts` | **单一事实来源**：`BALANCE_ANGLES`（角度、权重、锚点）、`FIELD_BALANCE`（72 个字段的归属 + 六角度等级 + 判定理由）、`BALANCE_THRESHOLD`、`BALANCE_MATERIAL_LEVEL`、`scoreBalance`、`balanceVerdictOf`、`isRankedKey`、`RANKED_KEYS`、`LOCAL_KEYS`。TypeScript 用 `Record<keyof MazeConfig, FieldBalance>` 强制字段无遗漏。 |
+| `src/lib/config.ts` | `rankedConfigOf(cfg)` 按 `RANKED_KEYS` 投影指纹字段（`layers` 只取逐层宽高，自动参差归一为 `null`）；`fingerprintConfig` v5 只对投影结果 + 玩法 + 模式 + 插件做哈希；`localPlayerFieldsOf` 投影非平衡玩家项；`applyRankedPlayerSettings` 用于联机统一房主下发的平衡项。 |
+| `src/lib/engine.ts` | `applyLiveConfig` 只应用 `LOCAL_KEYS`（与灵敏度），忽略世界配置与影响平衡的玩家配置，保证局内无法通过改配置绕过指纹。重合世界模式下一份操作输入同时下发给所有存活世界，各世界分别做真实碰撞与胜负判定；当前世界胜负即整局胜负，其他世界仅结算加减分。画面触控按 `touchPointers` 维护多指：单指环顾；双指且 `pinchFovEnabled` 时按两指间距比例在 55°–115° 调解 FOV 并通过 `onFovChange` 写回玩家视觉配置（不计指纹）；关闭该开关时多指仍由首指环顾。 |
+| `src/screens/GameScreen.tsx` | 开局时从负载固定影响平衡的玩家配置（联机用 `applyRankedPlayerSettings` 采用房主值）；游戏内暂停面板可修改任意画面与控制项（含锁定项），先写草稿；「应用并新开一局」持久化修改并换种子重开（含锁定项也会生效），「恢复修改并回到游戏」丢弃草稿继续本局，因此单局内仍不会中途改配置。`pressProps` 让对局按钮在 pointerdown 触发，支持一根手指移动 / 环顾时另一根手指点暂停、标记、疾跑、小地图等；准心为 `crosshairEnabled` 的本机 HUD 叠加层。 |
 | `src/components/ConfigForm.tsx` | 每个字段展示平衡标签（不计指纹项标「不计指纹」，局内锁定项标「已锁定」，悬浮/标题含得分与理由）；分区摘要显示「N 项影响平衡 · M 项不计指纹」。 |
-| `src/lib/storage.ts` | `migrateRunRecord` 识别旧版指纹 v2（整份配置）与 v3（仅世界配置）并改写为 v4，保证历史最佳与记录分组可延续；指纹算法结构变化时必须升版本并补迁移分支。 |
+| `src/lib/storage.ts` | `migrateRunRecord` 依次识别旧版指纹 v2（整份配置）、v3（仅世界配置）与 v4（旧 40 项平衡字段，含已移除的 overlapStrandCount）并改写为 v5，保证历史最佳与记录分组可延续；指纹算法结构变化时必须升版本并补迁移分支。 |
 | `scripts/balance-check.mjs` | 校验本文 §5 总表与 `FIELD_BALANCE` 完全一致（`npm run check:balance`）。 |
 
 ## 3. 评审流程（每次新增 / 修改字段照做）
@@ -88,13 +88,13 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 
 ### 第 7 步：如果动了指纹本身
 
-指纹 canonical 结构（`v`、字段集合、嵌套归一方式）变化时：必须把 `fingerprintConfig` 的 `v` 升版（当前 `v: 4`），并在 `storage.ts` 的 `migrateRunRecord` 增加旧版本识别分支，把历史对局重算为新指纹；否则历史最佳成绩与记录分组会全部失配。
+指纹 canonical 结构（`v`、字段集合、嵌套归一方式）变化时：必须把 `fingerprintConfig` 的 `v` 升版（当前 `v: 5`），并在 `storage.ts` 的 `migrateRunRecord` 增加旧版本识别分支，把历史对局重算为新指纹；否则历史最佳成绩与记录分组会全部失配。
 
 ## 4. 判定结果的含义
 
-| | 计入指纹（`RANKED_KEYS`，当前 40 项） | 不计指纹（`LOCAL_KEYS`，当前 11 项） |
+| | 计入指纹（`RANKED_KEYS`，当前 53 项） | 不计指纹（`LOCAL_KEYS`，当前 19 项） |
 | --- | --- | --- |
-| 进入指纹 v4 | 是（与玩法、对局模式、插件一起） | 否 |
+| 进入指纹 v5 | 是（与玩法、对局模式、插件一起） | 否 |
 | 修改后是否换赛道 | 是，产生新指纹与新最佳成绩组 | 否，同一赛道 |
 | 对局中能否修改 | **锁定**（从开局配置固定；联机采用房主下发值） | 可随时改，游戏内实时生效 |
 | 设置页 | 可改（对局外）；局内标「已锁定」并禁用 | 可改，标「不计指纹」 |
@@ -108,11 +108,10 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 > 下表由 `src/lib/balance.ts` 的 `FIELD_BALANCE` 生成并由 `npm run check:balance` 校验，请勿手改数值；改评分时同时更新代码与表（`npm run check:balance -- --print` 可输出表体）。
 > 角度列顺序：结构 / 规则 / 信息 / 机动 / 风险 / 适配（0 无 · 1 轻微 · 2 实质 · 3 决定性）；「计入」= 计入「一异即分」指纹。
 
-| 字段 | 归属 | 结构 | 规则 | 信息 | 机动 | 风险 | 适配 | 得分 | 判定 | 理由 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `width` | 世界 | 3 | 0 | 0 | 0 | 0 | 0 | 25 | 计入 | 直接决定迷宫宽度与通路长度，改一列就是另一座迷宫。 |
 | `height` | 世界 | 3 | 0 | 0 | 0 | 0 | 0 | 25 | 计入 | 直接决定迷宫高度与通路长度，改一列就是另一座迷宫。 |
 | `algorithm` | 世界 | 3 | 0 | 0 | 0 | 0 | 0 | 25 | 计入 | 生成算法决定迷宫拓扑、岔路分布与走法体验。 |
+| `mazeBoundaryAirwall` | 世界 | 2 | 2 | 1 | 3 | 1 | 0 | 63 | 计入 | 关闭后可从出入口离开迷宫界域、绕外墙直达终点，直接改变路径与机动方式。 |
 | `algorithmParams` | 世界 | 3 | 0 | 0 | 0 | 0 | 0 | 25 | 计入 | 逐算法参数直接改变生成结果（直行偏好、方向偏好等）。 |
 | `fogEnabled` | 世界 | 0 | 1 | 3 | 0 | 2 | 0 | 35 | 计入 | 关闭后失去视野限制，等于获得全距离能见度；竞赛还会扣除无险可依分。 |
 | `fogEarlyDistance` | 世界 | 0 | 0 | 2 | 0 | 1 | 0 | 17 | 计入 | 初段能见距离决定开局能看多远，直接影响辨路与心理压迫。 |
@@ -133,8 +132,22 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 | `ladderDensity` | 世界 | 3 | 0 | 0 | 0 | 0 | 0 | 25 | 计入 | 决定层间梯子的生成密度，改变迷宫连接方式与路线。 |
 | `layerVariation` | 世界 | 3 | 0 | 0 | 0 | 0 | 0 | 25 | 计入 | 决定各层尺寸的参差程度，直接参与每层迷宫尺寸的派生。 |
 | `layers` | 世界 | 3 | 0 | 0 | 0 | 0 | 0 | 25 | 计入 | 逐层宽高直接决定每层迷宫（层内配色只影响观感，指纹只取宽高）。 |
-| `overlapStrandCount` | 世界 | 3 | 0 | 0 | 0 | 1 | 0 | 28 | 计入 | 决定同一空间交叠的迷宫座数，直接改变空间结构与探索难度。 |
-| `overlapFear` | 世界 | 0 | 1 | 0 | 0 | 3 | 0 | 18 | 计入 | 决定理智下降速率与危险感，实质改变难度与残存理智计分。 |
+| `itemPool` | 世界 | 2 | 2 | 0 | 2 | 2 | 0 | 53 | 计入 | 道具目录决定生成哪些道具、各自权重与效果（速度、传送、破墙、减益、宝物计分等），实质改变规则、机动与风险。 |
+| `overlapWorlds` | 世界 | 3 | 2 | 0 | 0 | 2 | 0 | 48 | 计入 | 重合世界的数量、尺寸、算法与各自玩法元素决定整局的多世界结构与胜负/加减分规则。 |
+| `overlapFear` | 世界 | 0 | 1 | 0 | 0 | 3 | 0 | 18 | 计入 | 决定理智下降速率与识破幻影难度，实质改变危险程度与残存理智计分。 |
+| `sanityLowMin` | 世界 | 0 | 1 | 0 | 0 | 2 | 0 | 15 | 计入 | 极低/低理智分界：决定何时进入幻影密集与强红染的档位，改变风险与压迫。 |
+| `sanityLowerMin` | 世界 | 0 | 1 | 0 | 0 | 2 | 0 | 15 | 计入 | 低/较低理智分界：决定假真幻影与成片生成何时开始，实质改变难度。 |
+| `sanityMediumMin` | 世界 | 0 | 1 | 0 | 0 | 2 | 0 | 15 | 计入 | 较低/中理智分界：决定幻影变真延迟、异化为鬼等机制何时生效。 |
+| `sanityFairlyHighMin` | 世界 | 0 | 1 | 0 | 0 | 2 | 0 | 15 | 计入 | 中/较高理智分界：决定是否还能主动随机切换世界，改变机动与信息。 |
+| `sanityHighMin` | 世界 | 0 | 1 | 0 | 0 | 2 | 0 | 15 | 计入 | 较高/高理智分界：决定主动切换是否受限于玩家留下的世界锚点，影响路线与信息。 |
+| `phantomSpawnRate` | 世界 | 1 | 0 | 1 | 0 | 3 | 0 | 25 | 计入 | 控制幻影生成频率与密度，直接改变危险与辨认难度。 |
+| `phantomRealizeDelay` | 世界 | 0 | 1 | 0 | 0 | 2 | 0 | 15 | 计入 | 幻影从无害虚影变成可交互假真幻影的延迟，实质改变失败风险与应对时间。 |
+| `phantomDetectTime` | 世界 | 0 | 1 | 1 | 0 | 2 | 0 | 22 | 计入 | 需累计对准幻影多久才算发现，改变识破门槛与幻影消失时机。 |
+| `phantomDetectTouches` | 世界 | 0 | 1 | 1 | 0 | 2 | 0 | 22 | 计入 | 需触碰/穿过幻影多少次才算发现，改变识破门槛与风险。 |
+| `phantomWitnessDrop` | 世界 | 0 | 1 | 0 | 0 | 2 | 0 | 15 | 计入 | 目睹幻影消失时的理智总下降量（18–26），实质影响后续档位与难度。 |
+| `phantomMonologues` | 世界 | 0 | 0 | 0 | 0 | 1 | 0 | 3 | 不计 | 仅替换内心独白文本，不改变判定、数值与结算，属叙事观感。 |
+| `phantomKeyLine` | 世界 | 0 | 0 | 0 | 0 | 1 | 0 | 3 | 不计 | 仅替换关键独白文本，不改变判定阈值或数值，属叙事观感。 |
+| `phantomSwitchMode` | 世界 | 0 | 2 | 0 | 1 | 2 | 0 | 30 | 计入 | 切换世界时原世界幻影冻结或消失，实质改变危险存续与后续风险。 |
 | `sixdofWallHeight` | 世界 | 1 | 1 | 0 | 3 | 0 | 0 | 37 | 计入 | 升高飞行升限可越过墙顶，直接改变三维机动能力与路线，并影响空间难度计分。 |
 | `infiniteNextCount` | 世界 | 2 | 2 | 0 | 0 | 0 | 0 | 33 | 计入 | 决定无限世界后续扩建段数：改变世界总长度、结算时机与营造奖励上限。 |
 | `custom` | 世界 | 2 | 3 | 0 | 0 | 0 | 0 | 42 | 计入 | 自定义玩法启用哪些元素组合，直接改写迷宫内容与对局规则。 |
@@ -144,6 +157,12 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 | `wallColor` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 墙色主要满足对比度与视觉偏好，不改变迷宫与信息量。 |
 | `skyColor` | 视觉 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 不计 | 天空色只影响氛围观感。 |
 | `floorColor` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 地板色主要影响可读性与视觉偏好。 |
+| `blinkButtonsEnabled` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 只是画面上的纯视觉眨眼按钮显隐，不改变移动、规则或信息获取。 |
+| `autoBlinkEnabled` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 只是间隔自动眨眼的纯视觉效果，属观感与防晕适配，不提供优势。 |
+| `blinkDurationMin` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 眨眼总持续时间下限只影响闭眼过渡快慢，属纯视觉观感。 |
+| `blinkDurationMax` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 眨眼总持续时间上限只影响闭眼过渡快慢，属纯视觉观感。 |
+| `autoBlinkIntervalMin` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 间隔眨眼的最短间隔只影响纯视觉节奏，不改变任何实体或规则。 |
+| `autoBlinkIntervalMax` | 视觉 | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 不计 | 间隔眨眼的最长间隔只影响纯视觉节奏，不改变任何实体或规则。 |
 | `sensitivity` | 控制 | 0 | 0 | 0 | 1 | 0 | 3 | 0 | 不计 | 视角灵敏度是输入设备与手感的适配，不改变移动能力与迷宫规则。 |
 | `sprintMultiplier` | 控制 | 0 | 1 | 0 | 3 | 0 | 0 | 28 | 计入 | 疾跑速度倍率直接提高移动速度（并计入环境系数与基准步数折算），同迷宫下明显更快。 |
 | `sprintControl` | 控制 | 0 | 0 | 0 | 2 | 0 | 1 | 8 | 计入 | 相同倍率下，摇杆渐进/离体的触发方式改变腾挪与按键成本，实质影响机动表现。 |
@@ -199,5 +218,5 @@ score = clamp(round(raw / 3 × 100), 0, 100)
 - [ ] 检查指纹投影（嵌套字段 / 归一化 / 玩家配置默认值）
 - [ ] 更新本文 §5 总表并运行 `npm run check:balance`
 - [ ] 验证：改计入项指纹变化；改不计项指纹不变且局内实时生效；局内计入项被锁定
-- [ ] 若改了指纹算法结构 → 升 `v` + 迁移历史记录
+- [ ] 若改了指纹算法结构 → 升 `v` + 迁移历史记录（当前 v5，历史 v2/v3/v4 已在 `storage.ts` 迁移）
 - [ ] `npx tsc --noEmit`、`pnpm build`

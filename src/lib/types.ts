@@ -1,3 +1,5 @@
+import type { ItemSpec } from './items'
+
 export type ModeId =
   | 'basic'
   | 'pacman'
@@ -50,6 +52,40 @@ export interface CustomFeatures {
   infinite: boolean
 }
 
+/** 重合世界中某一个世界的玩法元素开关（世界间各自独立；重合元素在该世界固定开启） */
+export interface OverlapWorldElements {
+  beans: boolean
+  pacGhosts: boolean
+  chasers: boolean
+  items: boolean
+  vertical: VerticalMode
+  infinite: boolean
+}
+
+/** 重合世界中的单座世界规格：独立生成、独立配置玩法元素，但与其他世界共享同一个玩家输入 */
+export interface OverlapWorldSpec {
+  id: string
+  name: string
+  width: number
+  height: number
+  algorithm: AlgorithmId
+  elements: OverlapWorldElements
+}
+
+/** 切换世界时，原世界遗留幻影的处理方式 */
+export type PhantomSwitchMode = 'freeze' | 'vanish'
+
+export type SanityTier =
+  | 'overlimit'
+  | 'full'
+  | 'high'
+  | 'fairlyHigh'
+  | 'medium'
+  | 'lower'
+  | 'low'
+  | 'veryLow'
+  | 'insane'
+
 /**
  * 世界配置：只看这个世界本身——生成、迷雾、玩法元素与规则。
  * 归属只表示存储与编辑位置；是否计入「一异即分」由 balance.ts 的平衡度评审决定。
@@ -58,6 +94,8 @@ export interface WorldConfig {
   width: number
   height: number
   algorithm: AlgorithmId
+  /** 启用时迷宫最外圈有空气墙，无法离开界域；关闭后可从出入口开口离开迷宫并绕到终点 */
+  mazeBoundaryAirwall: boolean
   /** 每种生成算法各自的一组参数（未启用的算法也保存默认值） */
   algorithmParams: AlgorithmParamsMap
   /** 迷雾：环境与规则维度（开关 / 三段能见度 / 压暗 / 雾团 / 闪烁 / 染色） */
@@ -81,8 +119,34 @@ export interface WorldConfig {
   ladderDensity: number
   layerVariation: number
   layers: LayerSpec[] | null
-  overlapStrandCount: number
+  /** 道具玩法（及自定义/重合世界中启用道具的世界）使用的可增删改查道具目录 */
+  itemPool: ItemSpec[]
+  /** 重合世界：参与重合的多个世界（至少 2 座），每座世界独立配置尺寸/算法/玩法元素 */
+  overlapWorlds: OverlapWorldSpec[]
+  /** 重合世界恐惧值（1–5）：理智下降越快，且越难识破幻影 */
   overlapFear: number
+  /** 理智分档阈值：极低上限 / 低下限 / 较低下限 / 中下限 / 较高下限（默认 30/45/60/75/85） */
+  sanityLowMin: number
+  sanityLowerMin: number
+  sanityMediumMin: number
+  sanityFairlyHighMin: number
+  sanityHighMin: number
+  /** 幻影生成强度（0–100） */
+  phantomSpawnRate: number
+  /** 「中」理智起：幻影被看到后变为可交互假真幻影的延迟（秒） */
+  phantomRealizeDelay: number
+  /** 识破幻影所需的准心累计对准秒数 */
+  phantomDetectTime: number
+  /** 识破幻影所需触碰/穿过次数 */
+  phantomDetectTouches: number
+  /** 目睹幻影消失时理智总下降量（18–26） */
+  phantomWitnessDrop: number
+  /** 玩家发现幻影时随机出现的内心独白 */
+  phantomMonologues: string[]
+  /** 最关键的一句独白（说出后幻影淡出消失） */
+  phantomKeyLine: string
+  /** 切换世界时原世界的幻影「冻结」或「消失」 */
+  phantomSwitchMode: PhantomSwitchMode
   /** 六自由度最高飞行高度（墙始终为 1×1×1 正方体）；沿用了旧的字段名以兼容既有存档 */
   sixdofWallHeight: number
   /** -1 表示无限 */
@@ -99,6 +163,16 @@ export interface VisualConfig {
   fov: number
   /** 触屏双指捏合 / 张开快速调整 FOV（55°–115°） */
   pinchFovEnabled: boolean
+  /** 画面显示主动「眨眼 / 闭眼 / 睁眼」按钮（纯视觉效果） */
+  blinkButtonsEnabled: boolean
+  /** 每隔一段时间自动眨眼（纯视觉效果） */
+  autoBlinkEnabled: boolean
+  /** 一次眨眼（闭→睁）总持续时间下限 / 上限（毫秒）；主动切换世界也使用同一时长 */
+  blinkDurationMin: number
+  blinkDurationMax: number
+  /** 自动眨眼间隔下限 / 上限（秒） */
+  autoBlinkIntervalMin: number
+  autoBlinkIntervalMax: number
 }
 
 /** 控制配置：视角手感与疾跑控制（灵敏度不计指纹；疾跑倍率与触发方式计入指纹） */
@@ -207,6 +281,10 @@ export interface RunStats {
   layersCount: number
   sixDof: boolean
   overlap: boolean
+  /** 重合世界中其他非真玩家世界的胜利 / 失败次数与结算加减分（仅结算时呈现） */
+  overlapWorldsWon?: number
+  overlapWorldsLost?: number
+  overlapBonus?: number
   timeMs: number
   finished: boolean
   difficulty?: number

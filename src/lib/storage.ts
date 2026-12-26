@@ -9,6 +9,8 @@ import {
   fingerprintConfig,
   legacyFingerprintV2,
   legacyFingerprintV3,
+  legacyFingerprintV4,
+  legacyFullConfigOf,
   migrateLegacyConfig,
   MODE_ORDER,
   playerSettingsFromConfig,
@@ -197,30 +199,40 @@ export function saveCurrentWorldId(id: string) {
 }
 
 /**
- * 把历史对局记录迁移到现行口径（指纹 v4）：
+ * 把历史对局记录迁移到现行口径（指纹 v5）：
  * - 配置补齐为新版字段（供记录页摘要展示）；
- * - 旧版指纹 v2（整份 MazeConfig）或 v3（仅世界配置）改写为现行 v4 指纹，
- *   使其仍能与当前世界 / 准备页 / 首页最佳成绩匹配。
- *   v4 指纹 = 玩法 + 模式 + 插件 + 所有「影响平衡」的配置项（世界 + 玩家的平衡相关控制/界面项）。
+ * - 旧版指纹 v4（旧 40 项平衡字段，含已移除的 overlapStrandCount）、v3（仅世界配置）
+ *   或 v2（整份 MazeConfig）改写为现行 v5 指纹，使其仍能与当前世界 / 准备页 / 首页最佳成绩匹配。
  * - 无法识别的记录保留原指纹，只补齐配置，避免误伤未知格式。
  */
 function migrateRunRecord(run: GameRun, worlds: World[]): GameRun {
-  const full = finalizeConfig({ ...DEFAULT_CONFIG, ...migrateLegacyConfig(run.config ?? {}) } as MazeConfig)
+  const rawCfg = (run.config ?? {}) as unknown as Record<string, unknown>
+  const merged = Object.assign({}, DEFAULT_CONFIG, migrateLegacyConfig(rawCfg)) as unknown as MazeConfig
+  const full = finalizeConfig(merged)
   const world = worlds.find((w) => w.id === run.worldId)
   const pluginsFp = pluginFingerprint(world?.plugins)
   const pluginCandidates = pluginsFp ? ['', pluginsFp] : ['']
 
-  // 已是 v4：指纹一致，直接补齐配置
+  // 已是 v5：指纹一致，直接补齐配置
   for (const used of pluginCandidates) {
     if (fingerprintConfig(run.mode, run.sessionMode, full, used) === run.fingerprint) {
       return { ...run, config: full }
     }
   }
 
-  // 旧版 v3：只取世界配置（分别尝试运行时的展开 layers 与自动参差 layers=null 两种形态）
-  const worldOfRun = worldConfigOf(full)
-  const v3Candidates: WorldConfig[] = [worldOfRun]
-  if (Array.isArray(worldOfRun.layers)) v3Candidates.push({ ...worldOfRun, layers: null })
+  // 旧版 v4：旧平衡字段集（含 overlapStrandCount / overlapFear，不含本轮新增字段）
+  for (const used of pluginCandidates) {
+    if (legacyFingerprintV4(run.mode, run.sessionMode, rawCfg, used) === run.fingerprint) {
+      return { ...run, config: full, fingerprint: fingerprintConfig(run.mode, run.sessionMode, full, used) }
+    }
+  }
+
+  // 旧版完整配置形状（保留 overlapStrandCount 等已移除字段）用于 v2 / v3 识别
+  const legacyFull = legacyFullConfigOf(rawCfg)
+
+  // 旧版 v3：只取世界配置（分别尝试逐层展开与自动参差 layers=null 两种形态）
+  const v3Candidates: Record<string, unknown>[] = [legacyFull]
+  if (Array.isArray(legacyFull.layers)) v3Candidates.push({ ...legacyFull, layers: null })
   for (const wcfg of v3Candidates) {
     for (const used of pluginCandidates) {
       if (legacyFingerprintV3(run.mode, run.sessionMode, wcfg, used) === run.fingerprint) {
@@ -230,10 +242,10 @@ function migrateRunRecord(run: GameRun, worlds: World[]): GameRun {
   }
 
   // 旧版 v2：整份 MazeConfig（当时 sensitivity 在界面设置中，不属于 MazeConfig）
-  const legacyCfg: Record<string, unknown> = { ...full }
+  const legacyCfg: Record<string, unknown> = { ...legacyFull }
   delete legacyCfg.sensitivity
   for (const used of pluginCandidates) {
-    if (legacyFingerprintV2(run.mode, run.sessionMode, legacyCfg as unknown as MazeConfig, used) === run.fingerprint) {
+    if (legacyFingerprintV2(run.mode, run.sessionMode, legacyCfg, used) === run.fingerprint) {
       return { ...run, config: full, fingerprint: fingerprintConfig(run.mode, run.sessionMode, full, used) }
     }
   }
