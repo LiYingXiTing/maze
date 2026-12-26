@@ -3,12 +3,13 @@ import type {
   GameStartPayload,
   LayerSpec,
   MazeConfig,
+  OverlapWorldSpec,
   RunStats,
+  SanityTier,
   ScoreBreakdown,
   ScoreLine,
-  WorldPlugin,
 } from './types'
-import { clamp, lerp, smoothstep, makeRng, hashString, mixHex, uid } from './utils'
+import { clamp, lerp, smoothstep, makeRng, hashString, mixHex } from './utils'
 import {
   type MazeData,
   type LadderInfo,
@@ -18,28 +19,40 @@ import {
   isWall,
   resolveCircle,
   pickCells,
-  collectOpenCells,
   nearestOpenCell,
-  buildOverlapField,
-  overlapWallAt,
-  materializeOverlap,
-  tracePath,
-  type OverlapField,
 } from './maze'
 import {
   clampSensitivity,
-  deriveLayers,
   emptyStats,
   estimateParSteps,
   featuresFor,
   fogSeverity,
   localPlayerFieldsOf,
   maxChasersFor,
+  SANITY_TIER_LABELS,
+  sanityTierOf,
+  sanityTierRank,
   scoreState,
   totalStages,
   type Features,
 } from './config'
-import { ITEM_DEFS, randomItemId, type ItemId, ITEM_LIST } from './items'
+import { ITEM_DEFS, randomItemFromCatalog, type ItemId, type ItemSpec } from './items'
+import {
+  bestYawAt,
+  buildBeanIndex,
+  createOverlapWorld,
+  generateBeanCells,
+  generateItemSpawns,
+  layerSpecsFor,
+  refreshWorldConfig,
+  stageSeedFor,
+  stepInactiveWorld,
+  interactInactiveWorld,
+  type OverlapWorld,
+  type PhantomData,
+  type PhantomKind,
+  type WorldLayerData,
+} from './overlap'
 import { compilePlugins, type CompiledPlugin, type PluginLive } from './plugins'
 
 /* ------------------------------------------------------------------ */
@@ -55,7 +68,7 @@ export interface EngineCallbacks {
   onFovChange?: (fov: number) => void
 }
 
-export type EngineAction = 'pause' | 'mark' | 'waypointTeleport' | 'teleFixed'
+export type EngineAction = 'pause' | 'mark' | 'waypointTeleport' | 'teleFixed' | 'switchWorld'
 
 export type EngineEvent =
   | { type: 'toast'; message: string; tone?: 'default' | 'success' | 'warning' | 'danger' | 'plugin' }
@@ -63,6 +76,12 @@ export type EngineEvent =
   | { type: 'net'; payload: Record<string, unknown> }
   | { type: 'layer'; layer: number }
   | { type: 'stage'; stage: number }
+  /** 发现幻影时的内心独白（key=true 为关键独白，随后幻影淡出） */
+  | { type: 'monologue'; text: string; key: boolean }
+  /** 主动切换世界的眨眼（纯视觉）：UI 按 durationMs 播放闭眼→睁眼 */
+  | { type: 'blink'; durationMs: number }
+  /** 被动切换世界：逐渐红染/摇晃后黑屏（on=true），切换后睁眼（on=false） */
+  | { type: 'blackout'; on: boolean }
 
 export interface MapMark {
   key: string
@@ -118,8 +137,33 @@ export interface EffectView {
   duration: number
 }
 
+export interface OverlapWorldView {
+  index: number
+  name: string
+  alive: boolean
+  outcome: 'playing' | 'won' | 'lost'
+  width: number
+  height: number
+  elements: OverlapWorldSpec['elements']
+  x: number
+  z: number
+  layerIndex: number
+  layerCount: number
+  phantomCount: number
+}
+
 export interface OverlapView {
   sanity: number
+  tier: SanityTier
+  tierLabel: string
+  current: number
+  worlds: OverlapWorldView[]
+  /** 主动切换：choose=可选其他世界（锚点随机落点），random=随机（可随机到当前世界），none=不可主动切换 */
+  activeSwitch: 'choose' | 'random' | 'none'
+  phantomCount: number
+  phantomShares: number[]
+  transition: 'active' | 'passive' | null
+  /** 兼容旧字段 */
   dominant: number
   active: number
   total: number
@@ -234,7 +278,8 @@ interface ItemEntity {
   x: number
   z: number
   layer: number
-  itemId: ItemId
+  /** 来自道具目录的道具定义（含效果映射） */
+  spec: ItemSpec
   taken: boolean
   sprite: THREE.Sprite
   ring: THREE.Mesh
@@ -254,7 +299,7 @@ interface ActiveEffect {
 interface StageLayer {
   index: number
   spec: LayerSpec
-  field: OverlapField | null
+  /** 当前层迷宫（重合世界模式下每座世界各自生成各自的迷宫） */
   cache: (MazeData | null)[]
   visited: Uint8Array
   explored: Uint8Array
@@ -263,6 +308,20 @@ interface StageLayer {
   items: ItemEntity[]
   /** 空格索引 → 豆子（满铺后用于 O(1) 拾取判定） */
   beanAt?: Map<number, BeanEntity>
+}
+
+/** 运行时幻影（带显示对象）；其可序列化数据部分为 PhantomData */
+interface Phantom extends PhantomData {
+  group: THREE.Group
+  materials: { m: THREE.MeshBasicMaterial | THREE.SpriteMaterial; base: number }[]
+  detected: boolean
+  touchCooldown: number
+  detectCooldown: number
+  touchCount: number
+  aimTime: number
+  inViewTime: number
+  inView: boolean
+  bob: number
 }
 
 interface Chaser {
@@ -325,6 +384,12 @@ const EYE_HEIGHT = 1.62 * VERT
 const TOUCH_LOOK_SCALE = 1.25
 const pinchIdMatch = (pinch: { a: number; b: number }, id: number) => pinch.a === id || pinch.b === id
 const SIXDOF_MIN_Y = 0.34
+/** 重合世界：其他世界结算加减分（仅最终结算呈现，实时 UI 不展示） */
+const OVERLAP_WORLD_WIN_BONUS = 150
+const OVERLAP_WORLD_LOSS_PENALTY = 120
+/** 幻影识别/渲染参数 */
+const PHANTOM_VIEW_RADIUS = 14
+const OVERLAP_SANITY_MAX = 130
 const ARROW_SYMBOLS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖']
 export const MARK_SYMBOLS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', ...ARROW_SYMBOLS]
 
@@ -561,8 +626,11 @@ function makePortalTexture() {
 /* ------------------------------------------------------------------ */
 
 export class MazeEngine {
-  readonly cfg: MazeConfig
-  readonly features: Features
+  /** 当前生效的合并配置（重合世界模式下为当前世界派生配置） */
+  cfg: MazeConfig
+  features: Features
+  /** 本局基础合并配置（玩家配置 + 世界配置，不含重合世界派生覆盖） */
+  private baseCfg: MazeConfig
   readonly callbacks: EngineCallbacks
   readonly mode: GameStartPayload['mode']
   readonly sessionMode: GameStartPayload['sessionMode']
@@ -590,7 +658,6 @@ export class MazeEngine {
   private layers: StageLayer[] = []
   private stageIndex = 0
   private totalStages = 1
-  private dominant = 0
   private currentLayer = 0
   private stageSeed = 0
   private colors: { wall: THREE.Color; floor: THREE.Color; sky: THREE.Color }
@@ -620,15 +687,32 @@ export class MazeEngine {
   private hasTimer = false
   private hasScore = false
 
-  /* --- overlap --- */
+  /* --- overlap: 多世界重合 --- */
+  private overlapWorlds: OverlapWorld[] = []
+  private activeWorld = 0
   private sanity = 100
-  private affinity: number[] = []
-  private driftCooldown = 0
   private sinceNewCell = 0
   private lastCellIdx = -1
-  private resonateCooldown = 0
-  private activeEchoes: number[] = []
-  private echoMaterials: THREE.MeshBasicMaterial[] = []
+  private sanityDropQueue = 0
+  /** 主动/被动切换过渡状态 */
+  private transition: { mode: 'active' | 'passive'; phase: 'blink' | 'shake' | 'black' | 'open'; t: number; duration: number; target: number } | null = null
+  /** 被动切换过程中世界逐渐染红的程度（0–1） */
+  private passiveRed = 0
+  /** 当前世界整体染红程度（理智较低起 + 被动切换过渡） */
+  private worldRed = 0
+  private worldRedApplied = -1
+  /** 幻影 */
+  private phantomGroup = new THREE.Group()
+  private phantoms: Phantom[] = []
+  private phantomIdSeq = 1
+  private phantomSpawnAcc = 0
+  private phantomDetectCount = 0
+  private seenAt: Float32Array = new Float32Array(0)
+  private seenTick = 0
+  /** 自动眨眼计时 */
+  private autoBlinkTimer = 4
+  /** 载入世界时暂不触发终点检测 */
+  private suppressExitCheck = false
 
   /* --- actors --- */
   private chasers: Chaser[] = []
@@ -663,7 +747,7 @@ export class MazeEngine {
   /* --- chunks / materials --- */
   private chunkGroup = new THREE.Group()
   private chunks = new Map<string, THREE.Group>()
-  private chunkAnchor = { cx: -9999, cz: -9999, layer: -1, dominant: -1, echoes: '' }
+  private chunkAnchor = { cx: -9999, cz: -9999, layer: -1 }
   private unitBox = new THREE.BoxGeometry(1, 1, 1)
   private wallMat!: THREE.MeshStandardMaterial
   private floorMat!: THREE.MeshStandardMaterial
@@ -724,16 +808,18 @@ export class MazeEngine {
 
   constructor(opts: EngineOptions) {
     this.payload = opts.payload
-    this.cfg = opts.payload.config
+    this.baseCfg = opts.payload.config
+    this.cfg = this.baseCfg
     this.mode = opts.payload.mode
     this.sessionMode = opts.payload.sessionMode
-    this.features = featuresFor(this.mode, this.cfg)
+    this.features = featuresFor(this.mode, this.baseCfg)
     this.callbacks = opts.callbacks
     this.canvas = opts.canvas
     this.sensitivity = clampSensitivity(opts.sensitivity ?? this.cfg.sensitivity ?? 1)
     this.sendNetState = opts.sendNetState
     this.hasTimer = this.sessionMode !== 'casual'
     this.hasScore = this.sessionMode === 'contest'
+    if (this.features.overlap) this.initOverlapWorlds()
     this.totalStages = totalStages(this.cfg, this.features.infinite)
     this.escapeGraceBase = clamp(8 + Math.sqrt(this.cfg.width * this.cfg.height) * 0.06, 8, 14)
 
@@ -757,7 +843,7 @@ export class MazeEngine {
 
     this.setupLightsAndWorld()
     this.setupActors()
-    this.scene.add(this.chunkGroup, this.markGroup, this.portalGroup, this.actorGroup, this.remoteGroup)
+    this.scene.add(this.chunkGroup, this.markGroup, this.portalGroup, this.actorGroup, this.remoteGroup, this.phantomGroup)
 
     this.stats = emptyStats(40)
     this.beanGeo = new THREE.IcosahedronGeometry(0.06, 1)
@@ -772,7 +858,8 @@ export class MazeEngine {
     const { compiled } = compilePlugins(opts.payload.plugins)
     this.plugins = compiled
 
-    this.buildStage(0, true)
+    if (this.overlapWorlds.length) this.loadOverlapWorld(0, { initial: true })
+    else this.buildStage(0, true)
     this.resize()
     this.bindEvents()
   }
@@ -916,11 +1003,36 @@ export class MazeEngine {
   /* ------------------------------------------------------------------ */
 
   private currentStageSeed(stage: number) {
+    if (this.overlapWorlds.length) {
+      return stageSeedFor(this.overlapWorlds[this.activeWorld].seedBase, stage)
+    }
     return stage === 0 ? this.payload.seed >>> 0 : hashString(`${this.payload.seed}:${stage}`) >>> 0
   }
 
-  private get overlayStrands() {
-    return Math.max(1, this.cfg.overlapStrandCount)
+  /** 初始化重合世界的多座独立世界（各自尺寸 / 算法 / 玩法元素） */
+  private initOverlapWorlds() {
+    const specs = this.baseCfg.overlapWorlds
+    this.overlapWorlds = specs.map((spec, i) => createOverlapWorld(i, spec, this.baseCfg, this.payload.seed))
+    this.activeWorld = 0
+    this.sanity = 100
+    this.sanityDropQueue = 0
+    this.phantomSpawnAcc = 0
+    this.phantomDetectCount = 0
+    this.worldRed = 0
+    this.worldRedApplied = -1
+    this.syncActiveWorldConfig()
+  }
+
+  private syncActiveWorldConfig() {
+    if (!this.overlapWorlds.length) {
+      this.cfg = this.baseCfg
+      this.features = featuresFor(this.mode, this.baseCfg)
+      return
+    }
+    const w = this.overlapWorlds[this.activeWorld]
+    refreshWorldConfig(w, this.baseCfg)
+    this.cfg = w.cfg
+    this.features = w.features
   }
 
   private buildStage(stage: number, initial = false, opts?: { keepGear?: boolean; preserveStats?: boolean }) {
@@ -932,13 +1044,11 @@ export class MazeEngine {
     this.finalBreakdown = null
     this.stageSeed = this.currentStageSeed(stage)
     this.currentLayer = 0
-    this.dominant = 0
-    this.sanity = 100
-    this.sinceNewCell = 0
+    if (!this.features.overlap) {
+      this.sanity = 100
+      this.sinceNewCell = 0
+    }
     this.lastCellIdx = -1
-    this.driftCooldown = 0
-    this.resonateCooldown = 0
-    this.affinity = Array.from({ length: this.overlayStrands }, (_, i) => (i === 0 ? 1 : 0.38 - i * 0.04))
     this.portalGroup.visible = false
 
     // 清理上一阶段的对象
@@ -959,32 +1069,17 @@ export class MazeEngine {
     }
 
     this.layers = []
-    const specs: LayerSpec[] = this.features.layers
-      ? (this.cfg.layers && this.cfg.layers.length >= this.cfg.layerCount
-          ? this.cfg.layers.slice(0, this.cfg.layerCount)
-          : deriveLayers(this.cfg))
-      : [{ width: this.cfg.width, height: this.cfg.height }]
-    if (specs.length === 0) specs.push({ width: this.cfg.width, height: this.cfg.height })
-
+    const specs: LayerSpec[] = layerSpecsFor(this.cfg, this.features)
     for (let i = 0; i < specs.length; i++) {
       const spec = specs[i]
       const w = spec.width
       const h = spec.height
-      let field: OverlapField | null = null
-      const cache: (MazeData | null)[] = []
       const algoParams = this.cfg.algorithmParams?.[this.cfg.algorithm] ?? {}
-      if (this.features.overlap) {
-        field = buildOverlapField(w, h, this.overlayStrands, this.cfg.algorithm, (this.stageSeed + i * 104729) >>> 0, algoParams)
-        const base = materializeOverlap(field, 0)
-        base.seed = (this.stageSeed + i * 7919) >>> 0
-        cache[0] = base
-      } else {
-        const maze = generateMaze(w, h, this.cfg.algorithm, (this.stageSeed + i * 7919) >>> 0, algoParams)
-        cache[0] = maze
-      }
+      // 多层 / 无限都是「同一个世界」里的多座迷宫：直接按本世界配置生成完整迷宫
+      const maze = generateMaze(w, h, this.cfg.algorithm, (this.stageSeed + i * 7919) >>> 0, algoParams)
       const visited = new Uint8Array(w * h)
       const explored = new Uint8Array(w * h)
-      this.layers.push({ index: i, spec, field, cache, visited, explored, ladders: [], beans: [], items: [] })
+      this.layers.push({ index: i, spec, cache: [maze], visited, explored, ladders: [], beans: [], items: [] })
     }
 
     // 梯子
@@ -1034,9 +1129,9 @@ export class MazeEngine {
     this.revealAround(layer, start[0], start[1], 3)
     this.lastCellIdx = start[1] * this.maze.w + start[0]
     this.updateProgress(true)
-    // 实体与相位
+    // 实体
     this.spawnActorsForLayer(initial ? false : true)
-    this.updateActiveEchoes(true)
+    this.resetPhantomStage()
     this.refreshWaypointMeshes()
     this.syncPortal()
     this.syncChunks(true)
@@ -1067,8 +1162,16 @@ export class MazeEngine {
     this.colors.wall.set(wallHex)
     this.colors.floor.set(floorHex)
     this.colors.sky.set(skyHex)
-    this.wallMat.color.copy(this.colors.wall)
-    this.floorMat.color.copy(this.colors.floor)
+    this.applyWorldTint()
+  }
+
+  /** 把当前世界的墙 / 地 / 雾染红（理智较低起 + 被动切换过渡） */
+  private applyWorldTint() {
+    const red = clamp(this.worldRed, 0, 0.95)
+    const tint = '#7a0b0b'
+    this.wallMat.color.copy(this.colors.wall).lerp(new THREE.Color(tint), red * 0.82)
+    this.floorMat.color.copy(this.colors.floor).lerp(new THREE.Color(tint), red * 0.6)
+    this.worldRedApplied = red
   }
 
   private disposeGroup(group: THREE.Object3D) {
@@ -1108,6 +1211,31 @@ export class MazeEngine {
     }
     this.chasers = []
     this.pacGhosts = []
+  }
+
+  private addLadderVisual(lad: LadderInfo) {
+    const g = new THREE.Group()
+    const wood = new THREE.MeshStandardMaterial({ color: '#c3925e', roughness: 0.72, metalness: 0.05, emissive: '#3a2414', emissiveIntensity: 0.35 })
+    const railGeo = new THREE.BoxGeometry(0.065, 0.84, 0.065)
+    for (const side of [-0.23, 0.23]) {
+      const rail = new THREE.Mesh(railGeo, wood)
+      rail.position.set(side, 0.42, 0)
+      g.add(rail)
+    }
+    for (let r = 0; r < 7; r++) {
+      const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), wood)
+      rung.position.set(0, 0.1 + r * 0.11, 0)
+      g.add(rung)
+    }
+    const marker = new THREE.Mesh(
+      new THREE.TorusGeometry(0.16, 0.018, 8, 24),
+      new THREE.MeshBasicMaterial({ color: '#79e2d0', transparent: true, opacity: 0.85 }),
+    )
+    marker.rotation.x = Math.PI / 2
+    marker.position.y = 0.74
+    g.add(marker)
+    g.position.set(lad.x + 0.5, 0, lad.z + 0.5)
+    this.actorGroup.add(g)
   }
 
   private placeLadders() {
@@ -1158,32 +1286,41 @@ export class MazeEngine {
         this.layers[i + 1].ladders.push({ x: bx, z: bz, toLayer: i, tx: ax, tz: az, dir: 'down' })
       }
     }
-    // 创建 3D 梯子
     for (const layer of this.layers) {
-      for (const lad of layer.ladders) {
-        const g = new THREE.Group()
-        const wood = new THREE.MeshStandardMaterial({ color: '#c3925e', roughness: 0.72, metalness: 0.05, emissive: '#3a2414', emissiveIntensity: 0.35 })
-        const railGeo = new THREE.BoxGeometry(0.065, 0.84, 0.065)
-        for (const side of [-0.23, 0.23]) {
-          const rail = new THREE.Mesh(railGeo, wood)
-          rail.position.set(side, 0.42, 0)
-          g.add(rail)
-        }
-        for (let r = 0; r < 7; r++) {
-          const rung = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.03), wood)
-          rung.position.set(0, 0.1 + r * 0.11, 0)
-          g.add(rung)
-        }
-        const marker = new THREE.Mesh(
-          new THREE.TorusGeometry(0.16, 0.018, 8, 24),
-          new THREE.MeshBasicMaterial({ color: '#79e2d0', transparent: true, opacity: 0.85 }),
-        )
-        marker.rotation.x = Math.PI / 2
-        marker.position.y = 0.74
-        g.add(marker)
-        g.position.set(lad.x + 0.5, 0, lad.z + 0.5)
-        this.actorGroup.add(g)
-      }
+      for (const lad of layer.ladders) this.addLadderVisual(lad)
+    }
+  }
+
+  private makeBeanEntity(x: number, z: number, layerIdx: number, index: number, eaten: boolean, haloMat: THREE.SpriteMaterial | null): BeanEntity {
+    const mesh = new THREE.Mesh(this.beanGeo, this.beanMat)
+    mesh.position.set(x, 0.24, z)
+    let halo: THREE.Sprite | undefined
+    if (haloMat) {
+      halo = new THREE.Sprite(haloMat)
+      halo.scale.set(0.22, 0.22, 1)
+      halo.position.set(0, 0, 0)
+      mesh.add(halo)
+    }
+    if (eaten) mesh.visible = false
+    this.actorGroup.add(mesh)
+    return {
+      id: `s${this.stageIndex}-l${layerIdx}-b${index}`, x, z, layer: layerIdx, eaten, mesh, halo, phase: (index * 1.7) % 6.28,
+    }
+  }
+
+  private makeItemEntity(x: number, z: number, layerIdx: number, index: number, spec: ItemSpec, taken: boolean): ItemEntity {
+    const sprite = this.getItemSprite(spec)
+    sprite.position.set(x, 0.27, z)
+    this.actorGroup.add(sprite)
+    const ring = new THREE.Mesh(this.itemRingGeo, new THREE.MeshBasicMaterial({ color: spec.color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }))
+    ring.position.set(x, 0.012, z)
+    this.actorGroup.add(ring)
+    if (taken) {
+      sprite.visible = false
+      ring.visible = false
+    }
+    return {
+      id: `s${this.stageIndex}-l${layerIdx}-i${index}`, x, z, layer: layerIdx, spec, taken, sprite, ring, phase: index * 0.9,
     }
   }
 
@@ -1192,83 +1329,45 @@ export class MazeEngine {
     if (this.revisitStage) return
     const base = layer.cache[0]!
     const w = base.w
-    const h = base.h
     const layerIdx = layer.index
-    // 只排除起点、终点与梯子所在格：其余空地尽量全部铺上豆子
-    const exclude = new Set<number>()
-    exclude.add(base.start[1] * w + base.start[0])
-    exclude.add(base.exit[1] * w + base.exit[0])
-    for (const l of layer.ladders) exclude.add(l.z * w + l.x)
 
     if (this.features.beans) {
-      const MAX_BEANS = 3000
-      let cells = collectOpenCells(base, (x, z) => !exclude.has(z * w + x))
-      if (cells.length > MAX_BEANS) {
-        // 超大迷宫：均匀抽样铺满整张地图（而不是只堆在起点附近）
-        const stride = cells.length / MAX_BEANS
-        const sampled: [number, number][] = []
-        for (let i = 0; i < MAX_BEANS; i++) sampled.push(cells[Math.min(cells.length - 1, Math.floor(i * stride))])
-        cells = sampled
-      }
+      const cells = generateBeanCells(base, layer.ladders)
       const haloEnabled = cells.length <= 700
-      const haloMat = new THREE.SpriteMaterial({
-        map: makeRadialTexture('rgba(255,206,100,0.95)'),
-        transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending,
-      })
+      const haloMat = haloEnabled
+        ? new THREE.SpriteMaterial({
+          map: makeRadialTexture('rgba(255,206,100,0.95)'),
+          transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending,
+        })
+        : null
       const beanAt = new Map<number, BeanEntity>()
       cells.forEach(([cx, cz], i) => {
-        const mesh = new THREE.Mesh(this.beanGeo, this.beanMat)
-        mesh.position.set(cx + 0.5, 0.24, cz + 0.5)
-        let halo: THREE.Sprite | undefined
-        if (haloEnabled) {
-          halo = new THREE.Sprite(haloMat)
-          halo.scale.set(0.22, 0.22, 1)
-          halo.position.set(0, 0, 0)
-          mesh.add(halo)
-        }
-        this.actorGroup.add(mesh)
-        const bean: BeanEntity = {
-          id: `s${this.stageIndex}-l${layerIdx}-b${i}`, x: cx + 0.5, z: cz + 0.5, layer: layerIdx, eaten: false, mesh, halo, phase: (i * 1.7) % 6.28,
-        }
+        const bean = this.makeBeanEntity(cx + 0.5, cz + 0.5, layerIdx, i, false, haloMat)
         layer.beans.push(bean)
         beanAt.set(cz * w + cx, bean)
       })
       layer.beanAt = beanAt
     }
     if (this.features.items) {
-      const pathCells = base.pathCells || 1
-      const count = clamp(Math.round(pathCells * 0.06), 8, 26)
-      const beanExclude = new Set(exclude)
-      for (const b of layer.beans) beanExclude.add(Math.floor(b.z) * w + Math.floor(b.x))
-      const cells = pickCells(base, count, hashString(`items:${this.stageSeed}:${layerIdx}`) >>> 0, { exclude: beanExclude })
-      const rng = makeRng(hashString(`itemtypes:${this.stageSeed}:${layerIdx}`) >>> 0)
-      cells.forEach(([cx, cz], i) => {
-        const itemId = randomItemId(rng)
-        const def = ITEM_DEFS[itemId]
-        const sprite = this.getItemSprite(itemId)
-        sprite.position.set(cx + 0.5, 0.27, cz + 0.5)
-        this.actorGroup.add(sprite)
-        const ring = new THREE.Mesh(this.itemRingGeo, new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }))
-        ring.position.set(cx + 0.5, 0.012, cz + 0.5)
-        this.actorGroup.add(ring)
-        layer.items.push({
-          id: `s${this.stageIndex}-l${layerIdx}-i${i}`, x: cx + 0.5, z: cz + 0.5, layer: layerIdx, itemId, taken: false, sprite, ring, phase: i * 0.9,
-        })
+      const beanCells = layer.beans.map((b) => [Math.floor(b.x), Math.floor(b.z)] as [number, number])
+      const spawns = generateItemSpawns(base, layer.ladders, beanCells, this.cfg.itemPool, this.stageSeed, layerIdx)
+      spawns.forEach((sp, i) => {
+        layer.items.push(this.makeItemEntity(sp.x, sp.z, layerIdx, i, sp.spec, false))
       })
     }
   }
 
-  private getItemSprite(itemId: ItemId) {
-    const def = ITEM_DEFS[itemId]
-    let tex = this.itemTextures.get(itemId)
+  private getItemSprite(spec: ItemSpec) {
+    const key = `${spec.symbol}|${spec.color}`
+    let tex = this.itemTextures.get(key)
     if (!tex) {
-      tex = makeItemTexture(def)
-      this.itemTextures.set(itemId, tex)
+      tex = makeItemTexture({ symbol: spec.symbol, color: spec.color })
+      this.itemTextures.set(key, tex)
     }
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: true })
     const sp = new THREE.Sprite(mat)
     sp.scale.set(0.24, 0.24, 1)
-    sp.userData.itemId = itemId
+    sp.userData.itemId = spec.effect
     return sp
   }
 
@@ -1281,70 +1380,1100 @@ export class MazeEngine {
       })
     }
     this.chunks.clear()
-    this.chunkAnchor = { cx: -9999, cz: -9999, layer: -1, dominant: -1, echoes: '' }
+    this.chunkAnchor = { cx: -9999, cz: -9999, layer: -1 }
   }
 
   /* ------------------------------------------------------------------ */
   /*  overlap helpers                                                    */
   /* ------------------------------------------------------------------ */
 
-  private getMaze(layerIdx: number, strand: number): MazeData {
+  private getMaze(layerIdx: number, _strand = 0): MazeData {
     const layer = this.layers[layerIdx]
-    const s = layer.field ? strand : 0
-    let m = layer.cache[s]
+    let m = layer.cache[0]
     if (!m) {
-      m = materializeOverlap(layer.field!, s)
-      m.seed = (this.stageSeed + layerIdx * 7919 + s) >>> 0
-      layer.cache[s] = m
+      const spec = layer.spec
+      const algoParams = this.cfg.algorithmParams?.[this.cfg.algorithm] ?? {}
+      m = generateMaze(spec.width, spec.height, this.cfg.algorithm, (this.stageSeed + layerIdx * 7919) >>> 0, algoParams)
+      layer.cache[0] = m
     }
     return m
   }
 
   private get maze(): MazeData {
-    return this.getMaze(this.currentLayer, this.dominant)
+    return this.getMaze(this.currentLayer, 0)
   }
 
   private get activeLayer(): StageLayer {
     return this.layers[this.currentLayer]
   }
 
-  private computeEchoes(sanity = this.sanity): number[] {
-    if (!this.features.overlap) return []
-    const k = this.overlayStrands
-    if (k <= 1) return []
-    const count = clamp(
-      Math.floor((1 - sanity / 100) * (k - 1) * (0.95 + this.cfg.overlapFear * 0.08) + 0.3),
-      0,
-      k - 1,
-    )
-    const others: number[] = []
-    for (let i = 0; i < k; i++) if (i !== this.dominant) others.push(i)
-    others.sort((a, b) => (this.affinity[b] ?? 0) - (this.affinity[a] ?? 0))
-    return others.slice(0, count).sort((a, b) => a - b)
+  /* ------------------------------------------------------------------ */
+  /*  overlap worlds: capture / load / switch                            */
+  /* ------------------------------------------------------------------ */
+
+  /** 把当前活动世界的运行时状态写回世界记录（切走前调用） */
+  private captureWorld(idx: number) {
+    const w = this.overlapWorlds[idx]
+    if (!w) return
+    w.stageIndex = this.stageIndex
+    w.totalStages = this.totalStages
+    w.stageSeed = this.stageSeed
+    w.layerIdx = this.currentLayer
+    w.px = this.px
+    w.pz = this.pz
+    w.livesLeft = this.stats.livesLeft
+    w.layers = this.layers.map((layer) => {
+      const ld: WorldLayerData = {
+        spec: layer.spec,
+        maze: layer.cache[0]!,
+        visited: layer.visited,
+        explored: layer.explored,
+        ladders: layer.ladders,
+        beans: layer.beans.map((b) => ({ x: b.x, z: b.z, eaten: b.eaten })),
+        items: layer.items.map((it) => ({ x: it.x, z: it.z, spec: it.spec, taken: it.taken })),
+      }
+      buildBeanIndex(ld)
+      return ld
+    })
+    w.marks = this.marks.map((m) => ({ ...m }))
+    w.erasedCounts = new Map(this.erasedCounts)
+    w.chasers = this.chasers.map((c) => ({ x: c.x, z: c.z, strength: c.strength, spawn: c.spawn, seed: c.seed }))
+    w.pacs = this.pacGhosts.map((g) => ({ x: g.x, z: g.z, strength: g.strength, spawn: 'random', seed: g.seed, color: g.color }))
+    w.grace = this.chaserGrace
+    w.invulnerable = this.invulnerable
+    w.ghostsReady = true
   }
 
-  private updateActiveEchoes(force = false) {
-    const next = this.computeEchoes()
-    const same = next.length === this.activeEchoes.length && next.every((v, i) => v === this.activeEchoes[i])
-    if (!force && same) return
-    this.activeEchoes = next
-    // 更新/创建每种相位的透明材质
-    this.echoMaterials = []
-    for (let i = 0; i < this.overlayStrands; i++) {
-      const accent = ['#c49bff', '#57d3c2', '#ff9f6b', '#7fb2ff', '#f176a8'][i % 5]
-      const mat = new THREE.MeshBasicMaterial({
-        color: accent,
-        transparent: true,
-        opacity: 0.2,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
+  private layerFromWorldData(ld: WorldLayerData, index: number): StageLayer {
+    const layer: StageLayer = {
+      index, spec: ld.spec, cache: [ld.maze], visited: ld.visited, explored: ld.explored,
+      ladders: ld.ladders, beans: [], items: [],
+    }
+    for (const lad of ld.ladders) this.addLadderVisual(lad)
+    const w = ld.maze.w
+    const haloEnabled = ld.beans.length > 0 && ld.beans.length <= 700
+    const haloMat = haloEnabled
+      ? new THREE.SpriteMaterial({ map: makeRadialTexture('rgba(255,206,100,0.95)'), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })
+      : null
+    const beanAt = new Map<number, BeanEntity>()
+    ld.beans.forEach((b, i) => {
+      const bean = this.makeBeanEntity(b.x, b.z, index, i, b.eaten, haloMat)
+      layer.beans.push(bean)
+      if (!b.eaten) beanAt.set(Math.floor(b.z) * w + Math.floor(b.x), bean)
+    })
+    layer.beanAt = beanAt
+    ld.items.forEach((it, i) => {
+      layer.items.push(this.makeItemEntity(it.x, it.z, index, i, it.spec, it.taken))
+    })
+    return layer
+  }
+
+  /** 从世界记录载入为当前活动世界（重建网格 / 实体 / 幽灵 / 幻影） */
+  private loadOverlapWorld(idx: number, opts?: { initial?: boolean }) {
+    const w = this.overlapWorlds[idx]
+    if (!w) return
+    this.activeWorld = idx
+    this.syncActiveWorldConfig()
+    this.clearActors()
+    this.clearBeansAndItems()
+    this.clearAllChunks()
+    this.clearPhantoms()
+    this.portalGroup.visible = false
+
+    this.stageIndex = w.stageIndex
+    this.totalStages = w.totalStages
+    this.stageSeed = w.stageSeed
+    this.currentLayer = clamp(w.layerIdx, 0, Math.max(0, w.layers.length - 1))
+    this.layers = w.layers.map((ld, i) => this.layerFromWorldData(ld, i))
+    this.portalGroup.visible = this.layers.length >= 1
+    this.portalGroup.position.set(0, 0, 0)
+    this.createPortal()
+
+    this.revisitStage = false
+    this.px = w.px
+    this.pz = w.pz
+    this.py = EYE_HEIGHT
+    this.marks = w.marks.map((m) => ({ ...m }))
+    this.erasedCounts = new Map(w.erasedCounts)
+    this.stats.livesLeft = w.livesLeft
+    this.restoreActorsFromWorld(w)
+    this.restorePhantomsFromWorld(w)
+
+    this.beansTotalAll = this.layers.reduce((s, l) => s + l.beans.length, 0)
+    if (opts?.initial) {
+      const base = this.layers[0].cache[0]!
+      let parBase = base.shortest
+      if (this.layers.length > 1) parBase = this.layers.reduce((s, l) => s + (l.cache[0]?.shortest ?? base.shortest), 0) * 0.82
+      const parSteps = estimateParSteps(parBase, this.cfg, this.features)
+      this.stats = emptyStats(parSteps)
+      this.stats.beansTotal = this.beansTotalAll
+      this.extraLines = []
+      this.pluginLines = []
+      this.elapsedMs = 0
+      this.timerStarted = false
+      this.sanity = 100
+      const m0 = this.maze
+      this.yaw = bestYawAt(m0, m0.start[0], m0.start[1])
+      this.pitch = 0
+      this.quat.setFromEuler(new THREE.Euler(0, this.yaw, 0, 'YXZ'))
+    } else {
+      this.stats.beansTotal = this.beansTotalAll
+    }
+    this.stats.layersCount = this.layers.length
+    this.stats.sixDof = this.features.sixDof
+    this.stats.overlap = this.features.overlap
+
+    this.applyLayerPalette()
+    this.refreshWaypointMeshes()
+    this.syncPortal()
+    this.syncChunks(true)
+    this.resetSeenMap()
+    this.updateFog(0)
+    this.lastCellForProgress = -1
+    this.lastCellIdx = -1
+    this.layerProgress = 0
+    this.suppressExitCheck = true
+    this.updateProgress(true)
+    this.suppressExitCheck = false
+    this.invulnerable = Math.max(this.invulnerable, 1.0)
+  }
+
+  private restoreActorsFromWorld(w: OverlapWorld) {
+    this.chasers = []
+    this.pacGhosts = []
+    this.chaserGrace = w.grace
+    if (!w.ghostsReady) {
+      this.spawnActorsForLayer(false)
+      return
+    }
+    const maze = this.maze
+    if (this.features.chasers) {
+      w.chasers.forEach((g, i) => {
+        const group = this.makeChaserMesh(i)
+        this.actorGroup.add(group)
+        const cx = clamp(Math.floor(g.x), 0, maze.w - 1), cz = clamp(Math.floor(g.z), 0, maze.h - 1)
+        const c: Chaser = {
+          id: `chaser-${i}`, cx, cz, nx: cx, nz: cz, pcx: cx, pcz: cz, prog: 1, prevCx: cx, prevCz: cz,
+          x: g.x, z: g.z, strength: g.strength, spawn: g.spawn, scatter: 0, seed: g.seed, group,
+        }
+        this.chasers.push(c)
+        this.updateGhostMesh(group, g.x, g.z, 0.1)
       })
-      this.echoMaterials.push(mat)
+    }
+    if (this.features.pacGhosts) {
+      w.pacs.forEach((g, i) => {
+        const group = this.makePacMesh(i)
+        this.actorGroup.add(group)
+        const cx = clamp(Math.floor(g.x), 0, maze.w - 1), cz = clamp(Math.floor(g.z), 0, maze.h - 1)
+        const pg: PacGhost = {
+          id: `pac-${i}`, cx, cz, nx: cx, nz: cz, pcx: cx, pcz: cz, prog: 1, prevCx: cx, prevCz: cz,
+          x: g.x, z: g.z, color: g.color ?? PAC_COLORS[i % PAC_COLORS.length], strength: g.strength, scatter: 0, seed: g.seed, group,
+        }
+        this.pacGhosts.push(pg)
+        group.position.set(g.x, 0.05, g.z)
+      })
+    }
+    this.stats.livesLeft = w.livesLeft
+  }
+
+  /** 主动切换世界按钮 / R 键：按当前理智档位执行 */
+  activeSwitch(): boolean {
+    if (!this.features.overlap || this.paused || this.modalPaused || this.finished) return false
+    const mode = this.canActiveSwitch()
+    if (mode === 'none') {
+      this.toast('现在的理智无法主动切换世界', 'warning')
+      return false
+    }
+    if (mode === 'random') return this.randomSwitchWorld()
+    const choices = this.getOverlapChoices()
+    if (choices.length === 0) {
+      this.toast('没有可以切换到的其他世界', 'default')
+      return false
+    }
+    if (choices.length === 1) return this.switchWorldTo(choices[0].index)
+    // 多个选择：由界面弹出选择面板
+    this.callbacks.onAction('switchWorld')
+    return true
+  }
+
+  /** 纯视觉：闭眼 / 睁眼按钮（黑屏遮罩由界面呈现） */
+  closeEye() {
+    if (this.finished) return
+    this.emit({ type: 'blackout', on: true })
+  }
+
+  openEye() {
+    this.emit({ type: 'blackout', on: false })
+  }
+
+  private computeOverlapView(): OverlapView {
+    const tier = sanityTierOf(this.sanity, this.cfg)
+    const total = this.phantoms.length
+    const counts = this.overlapWorlds.map((w) => this.phantoms.reduce((n, p) => n + (p.source === w.index ? 1 : 0), 0))
+    const shares = counts.map((c) => (total > 0 ? c / total : 0))
+    return {
+      sanity: this.sanity,
+      tier,
+      tierLabel: SANITY_TIER_LABELS[tier],
+      current: this.activeWorld,
+      worlds: this.overlapWorlds.map((w, i) => ({
+        index: w.index,
+        name: w.spec.name,
+        alive: w.alive,
+        outcome: w.outcome,
+        width: w.cfg.width,
+        height: w.cfg.height,
+        elements: w.spec.elements,
+        x: w.px,
+        z: w.pz,
+        layerIndex: w.layerIdx,
+        layerCount: w.layers.length,
+        phantomCount: counts[i] ?? 0,
+      })),
+      activeSwitch: this.canActiveSwitch(),
+      phantomCount: total,
+      phantomShares: shares,
+      transition: this.transition ? this.transition.mode : null,
+      dominant: this.activeWorld,
+      active: 1,
+      total: this.overlapWorlds.length,
+      affinity: shares,
+      echoCount: total,
+      sinceNew: this.sinceNewCell,
     }
   }
 
-  private echoSetSignature() {
-    return `${this.dominant}:${this.activeEchoes.join(',')}`
+  /** 主动切换世界可用方式：满/超限可选其他世界；高理智随机（含当前世界）；其余不可主动切换 */
+  canActiveSwitch(): 'choose' | 'random' | 'none' {
+    if (!this.features.overlap || this.finished || this.transition) return 'none'
+    const tier = sanityTierOf(this.sanity, this.cfg)
+    if (tier === 'overlimit' || tier === 'full') return 'choose'
+    if (tier === 'high') return 'random'
+    return 'none'
+  }
+
+  /** 满理智 / 超限：可选的「其他世界」列表（顺序随机打乱；锚点仅来自玩家在该世界留下的路标） */
+  getOverlapChoices(): { index: number; name: string; anchors: string[] }[] {
+    if (!this.features.overlap) return []
+    const others = this.overlapWorlds.filter((w) => w.alive && w.index !== this.activeWorld)
+    for (let i = others.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      const t = others[i]; others[i] = others[j]; others[j] = t
+    }
+    return others.map((w) => ({ index: w.index, name: w.spec.name, anchors: w.marks.map((m) => m.symbol) }))
+  }
+
+  switchWorldTo(idx: number): boolean {
+    if (!this.features.overlap || this.finished) return false
+    const mode = this.canActiveSwitch()
+    if (mode !== 'choose') {
+      this.toast(mode === 'random' ? '高理智下只能随机切换世界' : '现在的理智无法主动切换世界', 'warning')
+      return false
+    }
+    const target = this.overlapWorlds[idx]
+    if (!target || !target.alive || idx === this.activeWorld) return false
+    // 锚点：只来自该世界里玩家曾留下的路标，随机取一个；没有就没有任何特殊提示
+    if (target.marks.length > 0) {
+      const mark = target.marks[Math.floor(Math.random() * target.marks.length)]
+      this.toast(`切换锚点 · 「${mark.symbol}」`, 'default')
+    }
+    this.performActiveSwitch(idx)
+    return true
+  }
+
+  /** 高理智：随机切换世界（包括当前世界；若是当前世界则随机落点） */
+  randomSwitchWorld(): boolean {
+    if (!this.features.overlap || this.finished) return false
+    if (this.canActiveSwitch() !== 'random') return false
+    const alive = this.overlapWorlds.filter((w) => w.alive)
+    if (alive.length === 0) return false
+    const target = alive[Math.floor(Math.random() * alive.length)]
+    if (target.index === this.activeWorld) {
+      this.performActiveRelocate()
+      return true
+    }
+    this.performActiveSwitch(target.index)
+    return true
+  }
+
+  private rollBlinkDuration(): number {
+    const min = Math.max(40, this.baseCfg.blinkDurationMin ?? 140)
+    const max = Math.max(min, this.baseCfg.blinkDurationMax ?? 300)
+    return Math.round(lerp(min, max, Math.random()))
+  }
+
+  /** 纯视觉主动眨眼：返回本次眨眼总时长（毫秒） */
+  triggerBlink(): number {
+    const dur = this.rollBlinkDuration()
+    this.emit({ type: 'blink', durationMs: dur })
+    return dur
+  }
+
+  /** 间隔自动眨眼：按配置的间隔上下限随机计时，复用同一眨眼时长上下限 */
+  private updateAutoBlink(dt: number) {
+    if (!this.baseCfg.autoBlinkEnabled || this.finished) return
+    this.autoBlinkTimer -= dt
+    if (this.autoBlinkTimer > 0) return
+    const min = Math.max(0.5, this.baseCfg.autoBlinkIntervalMin ?? 7)
+    const max = Math.max(min, this.baseCfg.autoBlinkIntervalMax ?? 16)
+    this.autoBlinkTimer = lerp(min, max, Math.random())
+    this.triggerBlink()
+  }
+
+  private performActiveRelocate() {
+    const dur = this.rollBlinkDuration()
+    const cells = pickCells(this.maze, 18, hashString(`reloc:${Math.random()}:${this.elapsedMs}`) >>> 0, { minExitDist: 0 })
+    if (cells.length) {
+      // 避开出口本身，避免随机落点直接触发通关
+      const exit = this.maze.exit
+      const safe = cells.filter((c) => !(c[0] === exit[0] && c[1] === exit[1]))
+      const pick = safe.length ? safe[Math.floor(Math.random() * safe.length)] : cells[Math.floor(Math.random() * cells.length)]
+      this.px = pick[0] + 0.5
+      this.pz = pick[1] + 0.5
+      this.py = EYE_HEIGHT
+    }
+    this.clearExploration()
+    this.suppressExitCheck = true
+    this.updateProgress(true)
+    this.suppressExitCheck = false
+    this.transition = { mode: 'active', phase: 'blink', t: 0, duration: dur / 1000, target: this.activeWorld }
+    this.emit({ type: 'blink', durationMs: dur })
+    this.pushSnapshot(true)
+  }
+
+  private performActiveSwitch(idx: number) {
+    if (!this.overlapWorlds[idx]?.alive || idx === this.activeWorld) return
+    const dur = this.rollBlinkDuration()
+    this.performWorldSwap(idx)
+    this.transition = { mode: 'active', phase: 'blink', t: 0, duration: dur / 1000, target: idx }
+    this.emit({ type: 'blink', durationMs: dur })
+    this.pushSnapshot(true)
+  }
+
+  /**
+   * 切换世界核心：
+   * 保存旧世界 → 旧世界幻影按配置冻结/消失 → 载入新世界（沿用切换前的视角朝向）→ 清空小地图探索记录。
+   */
+  private performWorldSwap(targetIdx: number) {
+    const prev = this.activeWorld
+    if (prev === targetIdx || !this.overlapWorlds[targetIdx]?.alive) return
+    this.captureWorld(prev)
+    this.stashPhantomsForSwitch(prev)
+    const yaw = this.yaw, pitch = this.pitch, quat = this.quat.clone()
+    this.loadOverlapWorld(targetIdx)
+    // 视角朝向等沿用切换前的世界
+    this.yaw = yaw
+    this.pitch = pitch
+    this.quat.copy(quat)
+    this.clearExploration()
+    this.stats.resonances += 1
+    this.phantomSpawnAcc = 0
+    this.invulnerable = Math.max(this.invulnerable, 1.0)
+    this.syncChunks(true)
+    this.pushSnapshot(true)
+  }
+
+  /** 只要切换了世界，小地图探索记录清空 */
+  private clearExploration() {
+    for (const layer of this.layers) {
+      layer.visited.fill(0)
+      layer.explored.fill(0)
+    }
+    this.stageMapArchive.clear()
+    const maze = this.maze
+    const cx = Math.floor(this.px), cz = Math.floor(this.pz)
+    if (cx >= 0 && cz >= 0 && cx < maze.w && cz < maze.h) {
+      this.activeLayer.explored[cz * maze.w + cx] = 1
+      this.revealAround(this.activeLayer, cx, cz, 3)
+    }
+    this.lastCellForProgress = -1
+    this.lastCellIdx = -1
+    this.syncChunks(true)
+  }
+
+  private stashPhantomsForSwitch(idx: number) {
+    const w = this.overlapWorlds[idx]
+    if (!w) return
+    if ((this.baseCfg.phantomSwitchMode ?? 'freeze') === 'vanish') {
+      w.phantoms = []
+    } else {
+      // 冻结：保留位置与状态，等再次回到这个世界时恢复
+      w.phantoms = this.phantoms.map((p) => this.phantomToData(p, true))
+    }
+    this.clearPhantoms()
+  }
+
+  private resetSeenMap() {
+    const m = this.layers[this.currentLayer]?.cache[0]
+    this.seenAt = m ? new Float32Array(m.w * m.h) : new Float32Array(0)
+    this.seenTick = 0
+  }
+
+  private resetPhantomStage() {
+    if (!this.features.overlap) return
+    this.clearPhantoms()
+    const w = this.overlapWorlds[this.activeWorld]
+    if (w) w.phantoms = []
+    this.resetSeenMap()
+    this.phantomSpawnAcc = 0
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  overlap phantoms                                                   */
+  /* ------------------------------------------------------------------ */
+
+  private disposePhantomGroup(group: THREE.Object3D) {
+    group.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (m.geometry && m.geometry !== this.unitBox && m.geometry !== this.beanGeo) m.geometry.dispose?.()
+      if (m.material) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material]
+        for (const mat of mats) mat.dispose()
+      }
+    })
+  }
+
+  private clearPhantoms() {
+    for (const p of this.phantoms) {
+      this.phantomGroup.remove(p.group)
+      this.disposePhantomGroup(p.group)
+    }
+    this.phantoms = []
+  }
+
+  private removePhantomAt(i: number) {
+    const p = this.phantoms[i]
+    if (!p) return
+    this.phantomGroup.remove(p.group)
+    this.disposePhantomGroup(p.group)
+    this.phantoms.splice(i, 1)
+  }
+
+  private phantomToData(p: Phantom, frozen: boolean): PhantomData {
+    return {
+      id: p.id, source: p.source, kind: p.kind, x: p.x, z: p.z,
+      ...(p.item ? { item: p.item } : {}),
+      seed: p.seed, real: p.real, mutated: p.mutated, fade: p.fade, fadeTotal: p.fadeTotal,
+      frozen, vx: p.vx, vz: p.vz, phase: p.phase,
+    }
+  }
+
+  private setPhantomOpacity(p: Phantom, k: number) {
+    for (const e of p.materials) e.m.opacity = e.base * k
+  }
+
+  private buildPhantomVisual(d: PhantomData): { group: THREE.Group; materials: Phantom['materials'] } {
+    const group = new THREE.Group()
+    const materials: Phantom['materials'] = []
+    const srcW = this.overlapWorlds[d.source]
+    const wallColor = srcW?.cfg.wallColor ?? this.cfg.wallColor
+    const basic = (color: string, opacity: number, opts?: { fog?: boolean; blending?: THREE.Blending }) => {
+      const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, ...(opts ?? {}) })
+      materials.push({ m, base: opacity })
+      return m
+    }
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) => {
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.position.set(x, y, z)
+      group.add(mesh)
+      return mesh
+    }
+    switch (d.kind) {
+      case 'wall':
+        add(new THREE.BoxGeometry(1, WALL_HEIGHT, 1), basic(wallColor, 0.84), 0, WALL_HEIGHT / 2, 0)
+        break
+      case 'empty':
+        // 空地幻影：生成在墙格位置时看起来像空气墙（不可见、可穿过、没有任何提示）
+        break
+      case 'bean': {
+        const m = basic('#ffd166', 0.85)
+        add(this.beanGeo, m, 0, 0.24, 0)
+        break
+      }
+      case 'item': {
+        const spec = d.item ?? srcW?.cfg.itemPool[0]
+        if (spec) {
+          const sprite = this.getItemSprite(spec)
+          sprite.scale.set(0.24, 0.24, 1)
+          sprite.position.y = 0.27
+          const sm = sprite.material as THREE.SpriteMaterial
+          sm.opacity = 0.8
+          materials.push({ m: sm, base: 0.8 })
+          group.add(sprite)
+        }
+        break
+      }
+      case 'pac': {
+        const color = srcW ? '#c084fc' : '#ff9fb2'
+        const mat = basic(color, 0.82)
+        add(new THREE.SphereGeometry(0.3, 14, 10), mat, 0, 0.6, 0)
+        add(new THREE.ConeGeometry(0.3, 0.36, 14, 1, true), mat, 0, 0.32, 0)
+        group.scale.setScalar(VERT * 1.15)
+        break
+      }
+      case 'chaser': {
+        const mat = basic('#0a0a10', 0.86, { fog: false })
+        add(new THREE.ConeGeometry(0.36, 1.35, 14, 1, true), mat, 0, 0.95, 0)
+        add(new THREE.SphereGeometry(0.25, 12, 10), mat, 0, 1.52, 0)
+        const eyeMat = basic('#ff3b30', 0.9, { fog: false })
+        add(new THREE.SphereGeometry(0.045, 8, 6), eyeMat, -0.085, 1.55, -0.21)
+        add(new THREE.SphereGeometry(0.045, 8, 6), eyeMat, 0.085, 1.55, -0.21)
+        group.scale.setScalar(VERT * 1.1)
+        break
+      }
+      case 'ladder': {
+        const mat = basic('#c3925e', 0.8)
+        add(new THREE.BoxGeometry(0.065, 0.84, 0.065), mat, -0.23, 0.42, 0)
+        add(new THREE.BoxGeometry(0.065, 0.84, 0.065), mat, 0.23, 0.42, 0)
+        for (let r = 0; r < 7; r++) add(new THREE.BoxGeometry(0.5, 0.03, 0.03), mat, 0, 0.1 + r * 0.11, 0)
+        break
+      }
+      case 'player':
+      default: {
+        const mat = basic('#6ee7ff', 0.8)
+        add(new THREE.CapsuleGeometry(0.22, 0.8, 3, 10), mat, 0, 0.85, 0)
+        group.scale.setScalar(VERT)
+        break
+      }
+    }
+    return { group, materials }
+  }
+
+  private makePhantomRuntime(d: PhantomData): Phantom {
+    const { group, materials } = this.buildPhantomVisual(d)
+    const p: Phantom = {
+      ...d,
+      group,
+      materials,
+      detected: d.fade !== null,
+      touchCooldown: 0,
+      detectCooldown: 0,
+      touchCount: 0,
+      aimTime: 0,
+      inViewTime: 0,
+      inView: false,
+      bob: Math.random() * 6.28,
+    }
+    group.position.set(d.x, 0, d.z)
+    if (d.fade !== null) this.setPhantomOpacity(p, clamp(d.fade / Math.max(0.01, d.fadeTotal), 0, 1))
+    this.phantomGroup.add(group)
+    return p
+  }
+
+  private restorePhantomsFromWorld(w: OverlapWorld) {
+    this.clearPhantoms()
+    for (const d of w.phantoms) {
+      // 冻结的幻影在世界再次成为当前世界时恢复原有行为
+      this.phantoms.push(this.makePhantomRuntime({ ...d, frozen: false }))
+    }
+    w.phantoms = []
+  }
+
+  private phantomTierMode(): 'none' | 'fairlyHigh' | 'medium' | 'low' {
+    if (!this.features.overlap) return 'none'
+    const rank = sanityTierRank(sanityTierOf(this.sanity, this.cfg))
+    if (rank >= 6) return 'none'
+    if (rank === 5) return 'fairlyHigh'
+    if (rank === 4) return 'medium'
+    return 'low'
+  }
+
+  private computeViewInfo() {
+    let fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw)
+    if (this.features.sixDof) {
+      this.tmpV1.set(0, 0, -1).applyQuaternion(this.quat)
+      const l = Math.hypot(this.tmpV1.x, this.tmpV1.z) || 1
+      fx = this.tmpV1.x / l
+      fz = this.tmpV1.z / l
+    }
+    const aspect = this.camera.aspect || 16 / 9
+    const vf = (this.cfg.fov * Math.PI) / 180
+    const hFov = Math.min(Math.PI * 0.92, 2 * Math.atan(Math.tan(vf / 2) * aspect))
+    return { fx, fz, fovCos: Math.cos(Math.min(1.25, hFov / 2 + 0.12)) }
+  }
+
+  private hasLineOfSight(x0: number, z0: number, x1: number, z1: number): boolean {
+    const maze = this.maze
+    const dx = x1 - x0, dz = z1 - z0
+    const dist = Math.hypot(dx, dz)
+    const steps = Math.ceil(dist * 2.5)
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps
+      const cx = Math.floor(x0 + dx * t), cz = Math.floor(z0 + dz * t)
+      if (cx < 0 || cz < 0 || cx >= maze.w || cz >= maze.h) return false
+      if (maze.grid[cz * maze.w + cx] === 1) return false
+    }
+    return true
+  }
+
+  private inPlayerViewWith(x: number, z: number, vi: { fx: number; fz: number; fovCos: number }, anyAngle = false): boolean {
+    const dx = x - this.px, dz = z - this.pz
+    const d = Math.hypot(dx, dz)
+    if (d < 0.4) return true
+    if (d > PHANTOM_VIEW_RADIUS) return false
+    if (!anyAngle) {
+      const dot = (dx * vi.fx + dz * vi.fz) / d
+      if (dot < vi.fovCos) return false
+    }
+    return this.hasLineOfSight(this.px, this.pz, x, z)
+  }
+
+  private pickSpawnCell(vi: { fx: number; fz: number; fovCos: number }, nowSec: number, allowVisible: boolean): [number, number] | null {
+    const maze = this.maze
+    let best: [number, number] | null = null
+    let bestScore = -1
+    for (let attempt = 0; attempt < 42; attempt++) {
+      const ang = Math.random() * Math.PI * 2
+      const rad = 4 + Math.random() * 22
+      const cx = Math.floor(this.px + Math.cos(ang) * rad)
+      const cz = Math.floor(this.pz + Math.sin(ang) * rad)
+      if (cx < 1 || cz < 1 || cx >= maze.w - 1 || cz >= maze.h - 1) continue
+      if (maze.grid[cz * maze.w + cx] !== 0) continue
+      const x = cx + 0.5, z = cz + 0.5
+      // 出口 / 起点附近不生成，避免堵门
+      if (Math.abs(cx - maze.start[0]) + Math.abs(cz - maze.start[1]) <= 1) continue
+      if (Math.abs(cx - maze.exit[0]) + Math.abs(cz - maze.exit[1]) <= 1) continue
+      if (!allowVisible && this.inPlayerViewWith(x, z, vi)) continue
+      const idx = cz * maze.w + cx
+      const seen = this.seenAt[idx] ?? 0
+      const unseen = seen > 0 ? Math.max(0, nowSec - seen) : 14
+      const score = (unseen + 1) * (0.35 + Math.random() * 0.9)
+      if (score > bestScore) { bestScore = score; best = [cx, cz] }
+    }
+    return best
+  }
+
+  private addPhantomAt(cell: [number, number], source: number, mode: 'fairlyHigh' | 'medium' | 'low') {
+    const maze = this.maze
+    const w = maze.w
+    const cx = cell[0], cz = cell[1]
+    // 同坐标后生成的覆盖之前生成的
+    for (let i = this.phantoms.length - 1; i >= 0; i--) {
+      const p = this.phantoms[i]
+      if (Math.floor(p.x) === cx && Math.floor(p.z) === cz) this.removePhantomAt(i)
+    }
+    const srcW = this.overlapWorlds[source]
+    if (!srcW) return
+    const sf = srcW.features
+    const kinds: PhantomKind[] = ['wall', 'empty']
+    if (sf.beans) kinds.push('bean', 'bean')
+    if (sf.items) kinds.push('item')
+    if (sf.pacGhosts) kinds.push('pac')
+    if (sf.chasers) kinds.push('chaser')
+    if (sf.layers) kinds.push('ladder')
+    kinds.push('player')
+    let kind = kinds[Math.floor(Math.random() * kinds.length)]
+    let px = cx + 0.5 + (Math.random() - 0.5) * 0.25
+    let pz = cz + 0.5 + (Math.random() - 0.5) * 0.25
+    if (kind === 'empty') {
+      // 空地幻影生成在墙格位置时，看起来像空气墙
+      const wallCells: [number, number][] = []
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, nz = cz + dz
+        if (nx < 0 || nz < 0 || nx >= maze.w || nz >= maze.h) continue
+        if (maze.grid[nz * maze.w + nx] === 1) wallCells.push([nx, nz])
+      }
+      if (wallCells.length) {
+        const wc = wallCells[Math.floor(Math.random() * wallCells.length)]
+        px = wc[0] + 0.5
+        pz = wc[1] + 0.5
+      }
+    }
+    let mutated = false
+    const mutChance = mode === 'medium' ? 0.10 : mode === 'low' ? 0.07 : 0
+    if (mutChance > 0 && Math.random() < mutChance) {
+      mutated = true
+      kind = 'chaser'
+    }
+    let item: ItemSpec | undefined
+    if (kind === 'item') {
+      item = randomItemFromCatalog(Math.random, srcW.cfg.itemPool) ?? undefined
+      if (!item) kind = 'bean'
+    }
+    const data: PhantomData = {
+      id: this.phantomIdSeq++,
+      source,
+      kind,
+      x: px,
+      z: pz,
+      ...(item ? { item } : {}),
+      seed: Math.random() * 1000,
+      real: false,
+      mutated,
+      fade: null,
+      fadeTotal: 0,
+      frozen: false,
+      vx: 0,
+      vz: 0,
+      phase: Math.random() * Math.PI * 2,
+    }
+    this.phantoms.push(this.makePhantomRuntime(data))
+  }
+
+  private spawnPhantom(mode: 'fairlyHigh' | 'medium' | 'low', vi: { fx: number; fz: number; fovCos: number }, nowSec: number) {
+    const alives = this.overlapWorlds.filter((w) => w.alive && w.index !== this.activeWorld)
+    if (alives.length === 0) return
+    // 来源世界按已有幻影占比倾斜（占比越高，后续越容易继续从这个世界来）
+    let totalW = 0
+    const weights: number[] = []
+    for (const a of alives) {
+      const c = this.phantoms.reduce((n, p) => n + (p.source === a.index ? 1 : 0), 0)
+      const ww = 1 + c * 2
+      weights.push(ww)
+      totalW += ww
+    }
+    let pick = Math.random() * totalW
+    let source = alives[0].index
+    for (let i = 0; i < alives.length; i++) {
+      pick -= weights[i]
+      if (pick <= 0) { source = alives[i].index; break }
+    }
+    if (mode === 'low' && Math.random() < 0.55) {
+      // 较低理智：大概率成片生成同一世界来源的幻影
+      const center = this.pickSpawnCell(vi, nowSec, true)
+      if (!center) return
+      const count = 3 + Math.floor(Math.random() * 4)
+      const maze = this.maze
+      for (let k = 0; k < count; k++) {
+        if (this.phantoms.length >= 16) break
+        const ox = center[0] + Math.floor((Math.random() - 0.5) * 5)
+        const oz = center[1] + Math.floor((Math.random() - 0.5) * 5)
+        if (ox < 1 || oz < 1 || ox >= maze.w - 1 || oz >= maze.h - 1) continue
+        if (maze.grid[oz * maze.w + ox] !== 0) continue
+        this.addPhantomAt([ox, oz], source, mode)
+      }
+      return
+    }
+    const cell = this.pickSpawnCell(vi, nowSec, mode === 'low')
+    if (!cell) return
+    this.addPhantomAt(cell, source, mode)
+  }
+
+  private onPhantomDetected(p: Phantom) {
+    if (p.fade !== null) return
+    const lines = this.cfg.phantomMonologues?.length ? this.cfg.phantomMonologues : ['……']
+    this.phantomDetectCount += 1
+    const sayKey = this.phantomDetectCount % 3 === 0 || Math.random() < 0.34
+    if (sayKey) {
+      p.detected = true
+      p.fade = 2.4
+      p.fadeTotal = 2.4
+      this.emit({ type: 'monologue', text: this.cfg.phantomKeyLine || '这好像是我的幻觉。', key: true })
+    } else {
+      // 普通独白：稍后还能再次被察觉
+      p.detected = false
+      p.detectCooldown = 2.4
+      p.aimTime = 0
+      p.touchCount = 0
+      this.emit({ type: 'monologue', text: lines[Math.floor(Math.random() * lines.length)], key: false })
+    }
+  }
+
+  private realizePhantom(p: Phantom) {
+    if (p.real) return
+    p.real = true
+    p.detected = true
+    const maze = this.maze
+    const cx = Math.floor(p.x), cz = Math.floor(p.z)
+    if (cx >= 0 && cz >= 0 && cx < maze.w && cz < maze.h) {
+      const idx = cz * maze.w + cx
+      const isStart = cx === maze.start[0] && cz === maze.start[1]
+      const isExit = cx === maze.exit[0] && cz === maze.exit[1]
+      if (p.kind === 'wall' && maze.grid[idx] === 0 && !isStart && !isExit) {
+        maze.grid[idx] = 1
+        reopenMaze(maze)
+        if (Math.floor(this.px) === cx && Math.floor(this.pz) === cz) this.snapPlayerToOpen()
+        this.syncChunks(true)
+      } else if (p.kind === 'empty' && maze.grid[idx] === 1 && !isStart && !isExit) {
+        maze.grid[idx] = 0
+        reopenMaze(maze)
+        this.syncChunks(true)
+      }
+    }
+    this.setPhantomOpacity(p, 1)
+    this.emit({ type: 'glitch' })
+  }
+
+  private onCaughtByPhantom(p: Phantom) {
+    if (this.invulnerable > 0) return
+    if (this.tryAbsorbArmor()) {
+      const dx = p.x - this.px, dz = p.z - this.pz
+      const d = Math.hypot(dx, dz) || 1
+      p.x += (dx / d) * 2.2
+      p.z += (dz / d) * 2.2
+      this.pushSnapshot(true)
+      return
+    }
+    if (p.kind === 'pac' && !p.mutated) {
+      this.stats.livesLeft -= 1
+      if (this.stats.livesLeft <= 0) {
+        this.finishRun(false, '被幻影夺走了全部三次机会')
+        return
+      }
+      this.emit({ type: 'glitch' })
+      this.emit({ type: 'toast', message: `被幻影碰到 · 还剩 ${this.stats.livesLeft} 次机会`, tone: 'danger' })
+      const m = this.getMaze(this.currentLayer, 0)
+      this.px = m.start[0] + 0.5
+      this.pz = m.start[1] + 0.5
+      this.py = EYE_HEIGHT
+      this.invulnerable = 2.6
+      this.lastCellForProgress = -1
+      this.afterTeleportFx()
+      return
+    }
+    this.finishRun(false, p.mutated ? '被异化的幻影追上了' : '被幻影追上了')
+  }
+
+  private updatePhantoms(dt: number) {
+    const mode = this.phantomTierMode()
+    const vi = this.computeViewInfo()
+    const maze = this.maze
+    const nowSec = this.elapsedMs / 1000
+    if (this.seenAt.length !== maze.w * maze.h) this.seenAt = new Float32Array(maze.w * maze.h)
+    // 记录玩家当前能看到的格子：越久没被看到的格子越容易生成幻影
+    this.seenTick += dt
+    if (this.seenTick >= 0.1) {
+      this.seenTick = 0
+      const R = PHANTOM_VIEW_RADIUS
+      const x0 = Math.max(0, Math.floor(this.px - R)), x1 = Math.min(maze.w - 1, Math.floor(this.px + R))
+      const z0 = Math.max(0, Math.floor(this.pz - R)), z1 = Math.min(maze.h - 1, Math.floor(this.pz + R))
+      for (let cz = z0; cz <= z1; cz++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          const idx = cz * maze.w + cx
+          if (maze.grid[idx] === 1) continue
+          if (this.inPlayerViewWith(cx + 0.5, cz + 0.5, vi)) this.seenAt[idx] = nowSec
+        }
+      }
+    }
+    // 生成
+    if (mode !== 'none' && this.timerStarted && !this.finished) {
+      const limit = mode === 'fairlyHigh' ? 8 : 16
+      if (this.phantoms.length < limit) {
+        const mult = mode === 'fairlyHigh' ? 0.24 : mode === 'medium' ? 0.42 : 0.8
+        const rate = Math.max(0.04, this.cfg.phantomSpawnRate / 100) * (0.55 + this.cfg.overlapFear * 0.15) * mult
+        this.phantomSpawnAcc += dt * rate
+        while (this.phantomSpawnAcc >= 1 && this.phantoms.length < limit) {
+          this.phantomSpawnAcc -= 1
+          this.spawnPhantom(mode, vi, nowSec)
+        }
+      }
+    }
+    const hard = 1 + Math.max(0, this.cfg.overlapFear - 1) * 0.2
+    const detectTimeNeed = Math.max(0.2, this.cfg.phantomDetectTime) * hard
+    const detectTouchNeed = Math.max(1, Math.round(this.cfg.phantomDetectTouches * hard))
+    for (let i = this.phantoms.length - 1; i >= 0; i--) {
+      const p = this.phantoms[i]
+      if (!this.overlapWorlds[p.source]?.alive || p.source === this.activeWorld) {
+        this.removePhantomAt(i)
+        continue
+      }
+      if (p.fade !== null) {
+        p.fade -= dt
+        if (p.fade <= 0) {
+          // 玩家目睹幻影消失：理智逐渐下降（可配置总下降度 18–26）
+          const drop = clamp(this.baseCfg.phantomWitnessDrop || 22, 18, 26)
+          this.sanityDropQueue += drop
+          this.removePhantomAt(i)
+          continue
+        }
+      }
+      p.inView = this.inPlayerViewWith(p.x, p.z, vi)
+      p.touchCooldown = Math.max(0, p.touchCooldown - dt)
+      p.detectCooldown = Math.max(0, p.detectCooldown - dt)
+      if (p.inView && p.fade === null) {
+        const dx = p.x - this.px, dz = p.z - this.pz
+        const d = Math.hypot(dx, dz) || 1
+        if (p.detectCooldown <= 0) {
+          const dot = (dx * vi.fx + dz * vi.fz) / d
+          if (dot > 0.997 && d < 10) p.aimTime += dt
+          if (d < 0.62 && p.touchCooldown <= 0) {
+            p.touchCount += 1
+            p.touchCooldown = 0.5
+          }
+          if (!p.detected && (p.aimTime >= detectTimeNeed || p.touchCount >= detectTouchNeed)) {
+            this.onPhantomDetected(p)
+          }
+        }
+        // 中 / 较低：出现在视角内即开始计时，即便之后没再看它，到时间也会变成可交互的假真幻影
+        p.inViewTime += dt
+      }
+      if ((mode === 'medium' || mode === 'low') && !p.real && p.fade === null && p.inViewTime >= Math.max(0.5, this.cfg.phantomRealizeDelay)) {
+        this.realizePhantom(p)
+      }
+      const ghostlike = p.kind === 'pac' || p.kind === 'chaser' || p.mutated
+      if (ghostlike) {
+        const dx = this.px - p.x, dz = this.pz - p.z
+        const d = Math.hypot(dx, dz) || 1
+        if (!(p.kind === 'pac' && !p.real && d > 9)) {
+          const speed = p.real ? (p.mutated ? 1.35 : 0.95) : (p.kind === 'pac' ? 0.45 : 0.62)
+          p.x += (dx / d) * speed * dt
+          p.z += (dz / d) * speed * dt
+        }
+      }
+      if (p.real && p.fade === null) {
+        const dx = this.px - p.x, dz = this.pz - p.z
+        const d = Math.hypot(dx, dz)
+        if (p.kind === 'item' && p.item && d < 0.58) {
+          const spec = p.item
+          this.removePhantomAt(i)
+          this.applyItem(spec.effect, spec)
+          continue
+        }
+        if (p.kind === 'bean' && d < 0.5) {
+          this.stats.beansEaten += 1
+          this.sanity = clamp(this.sanity + 1, 0, OVERLAP_SANITY_MAX)
+          this.removePhantomAt(i)
+          continue
+        }
+        if (ghostlike && d < 0.62 && this.invulnerable <= 0) {
+          this.onCaughtByPhantom(p)
+          if (this.finished) return
+        }
+      }
+      // 视觉同步
+      const g = p.group
+      g.visible = p.kind !== 'empty'
+      if (p.kind === 'item') {
+        g.position.set(p.x, 0.27 + Math.sin(this.visualTime * 2.2 + p.seed) * 0.02, p.z)
+      } else {
+        g.position.set(p.x, 0, p.z)
+      }
+      if (p.fade !== null) {
+        this.setPhantomOpacity(p, clamp(p.fade / Math.max(0.01, p.fadeTotal), 0, 1))
+      } else if (!p.detected) {
+        // 卡顿 / 穿模感：轻微抖动、偶发缩放错位
+        const jitter = 0.04 * Math.sin(this.visualTime * 16 + p.seed * 3.1)
+        g.rotation.y = jitter
+        if (p.kind === 'wall') g.scale.set(1 + jitter * 0.22, 1, 1 - jitter * 0.22)
+        else if (p.kind === 'bean' || p.kind === 'item') g.position.x += jitter * 0.15
+      }
+    }
+  }
+
+  private updateOverlap(dt: number) {
+    if (!this.features.overlap) return
+    this.sinceNewCell += dt
+    const fear = this.cfg.overlapFear
+    if (this.timerStarted && !this.finished) {
+      let decay = 0.35 + fear * 0.26
+      if (this.sinceNewCell > 5) decay += 0.3 * fear
+      this.sanity = clamp(this.sanity - decay * dt, 0, OVERLAP_SANITY_MAX)
+    }
+    if (this.sanityDropQueue > 0) {
+      const rate = Math.max(1.5, clamp(this.baseCfg.phantomWitnessDrop || 22, 18, 26) / 4)
+      const step = Math.min(this.sanityDropQueue, rate * dt)
+      this.sanityDropQueue -= step
+      this.sanity = clamp(this.sanity - step, 0, OVERLAP_SANITY_MAX)
+    }
+    this.updatePassiveTransition(dt)
+    if (this.transition) {
+      this.updateWorldRed()
+      return
+    }
+    if (this.timerStarted && !this.finished) this.updatePhantoms(dt)
+    this.updatePassiveSwitch(dt)
+    this.updateWorldRed()
+  }
+
+  private updateWorldRed() {
+    const tier = sanityTierOf(this.sanity, this.cfg)
+    const rank = sanityTierRank(tier)
+    let sanityRed = 0
+    if (rank <= 3) {
+      // 较低理智起：随理智继续降低，世界内的事物逐渐染红
+      const base = Math.max(1, this.cfg.sanityLowerMin)
+      sanityRed = clamp((base - this.sanity) / base, 0.18, 1) * 0.85
+    }
+    const red = clamp(Math.max(this.passiveRed * 0.92, sanityRed), 0, 0.95)
+    this.worldRed = red
+    if (Math.abs(red - this.worldRedApplied) > 0.004) this.applyWorldTint()
+  }
+
+  private updatePassiveTransition(dt: number) {
+    const tr = this.transition
+    if (!tr) return
+    tr.t += dt
+    if (tr.mode === 'active') {
+      if (tr.t >= tr.duration) this.transition = null
+      return
+    }
+    if (tr.phase === 'shake') {
+      // 被动切换：视角晃动越来越大，世界内事物逐渐变红
+      this.passiveRed = clamp(tr.t / Math.max(0.01, tr.duration), 0, 1)
+      if (tr.t >= tr.duration) {
+        this.emit({ type: 'blackout', on: true })
+        tr.phase = 'black'; tr.t = 0; tr.duration = 0.34
+      }
+    } else if (tr.phase === 'black') {
+      if (tr.t >= tr.duration) {
+        this.performWorldSwap(tr.target)
+        this.emit({ type: 'blackout', on: false })
+        tr.phase = 'open'; tr.t = 0; tr.duration = 0.3
+      }
+    } else if (tr.phase === 'open') {
+      this.passiveRed = Math.max(0, 1 - tr.t / Math.max(0.01, tr.duration))
+      if (tr.t >= tr.duration) {
+        this.passiveRed = 0
+        this.transition = null
+      }
+    }
+  }
+
+  private updatePassiveSwitch(dt: number) {
+    if (this.transition || !this.timerStarted || this.finished) return
+    const counts = new Map<number, number>()
+    let total = 0
+    for (const p of this.phantoms) {
+      if (p.fade !== null) continue
+      counts.set(p.source, (counts.get(p.source) ?? 0) + 1)
+      total += 1
+    }
+    if (total <= 0) return
+    const mode = this.phantomTierMode()
+    const mult = mode === 'fairlyHigh' ? 0.7 : mode === 'medium' ? 0.9 : 1.2
+    const hazardPerSec = (0.012 + total * 0.018) * mult
+    if (Math.random() >= hazardPerSec * dt) return
+    let r = Math.random() * total
+    let target = -1
+    for (const [src, c] of counts) {
+      r -= c
+      if (r <= 0) { target = src; break }
+    }
+    if (target < 0 || !this.overlapWorlds[target]?.alive || target === this.activeWorld) return
+    this.beginPassiveSwitch(target)
+  }
+
+  private beginPassiveSwitch(target: number) {
+    if (this.transition || this.finished) return
+    this.transition = { mode: 'passive', phase: 'shake', t: 0, duration: 1.8, target }
+    this.passiveRed = 0
+  }
+
+  private stepInactiveWorlds(dt: number, desiredDx: number, desiredDz: number) {
+    if (this.overlapWorlds.length <= 1 || this.finished) return
+    for (const w of this.overlapWorlds) {
+      if (w.index === this.activeWorld || !w.alive) continue
+      const res = stepInactiveWorld(w, { dx: desiredDx, dz: desiredDz, active: this.timerStarted, dt })
+      if (res.won || res.lost) this.onOtherWorldFinished(w, res.won)
+    }
+  }
+
+  private onOtherWorldFinished(w: OverlapWorld, won: boolean) {
+    // 世界消失，没有任何信息提示；胜负只在最终结算加减分
+    if (won) {
+      this.stats.overlapWorldsWon = (this.stats.overlapWorldsWon ?? 0) + 1
+      this.stats.overlapBonus = (this.stats.overlapBonus ?? 0) + OVERLAP_WORLD_WIN_BONUS
+    } else {
+      this.stats.overlapWorldsLost = (this.stats.overlapWorldsLost ?? 0) + 1
+      this.stats.overlapBonus = (this.stats.overlapBonus ?? 0) - OVERLAP_WORLD_LOSS_PENALTY
+    }
+    for (let i = this.phantoms.length - 1; i >= 0; i--) {
+      if (this.phantoms[i].source === w.index) this.removePhantomAt(i)
+    }
+    for (const ow of this.overlapWorlds) {
+      if (ow.phantoms.length) ow.phantoms = ow.phantoms.filter((p) => p.source !== w.index)
+    }
+    w.phantoms = []
   }
 
   /* ------------------------------------------------------------------ */
@@ -1355,11 +2484,10 @@ export class MazeEngine {
     const maze = this.maze
     const pcx = Math.floor(this.px / CHUNK)
     const pcz = Math.floor(this.pz / CHUNK)
-    const echoSig = this.echoSetSignature()
-    const sameAnchor = this.chunkAnchor.cx === pcx && this.chunkAnchor.cz === pcz && this.chunkAnchor.layer === this.currentLayer && this.chunkAnchor.dominant === this.dominant && this.chunkAnchor.echoes === echoSig
+    const sameAnchor = this.chunkAnchor.cx === pcx && this.chunkAnchor.cz === pcz && this.chunkAnchor.layer === this.currentLayer
     if (!force && sameAnchor) return
     if (force) this.clearAllChunks()
-    this.chunkAnchor = { cx: pcx, cz: pcz, layer: this.currentLayer, dominant: this.dominant, echoes: echoSig }
+    this.chunkAnchor = { cx: pcx, cz: pcz, layer: this.currentLayer }
     const needed = new Set<string>()
     for (let dz = -CHUNK_RADIUS; dz <= CHUNK_RADIUS; dz++) {
       for (let dx = -CHUNK_RADIUS; dx <= CHUNK_RADIUS; dx++) {
@@ -1387,66 +2515,30 @@ export class MazeEngine {
   private buildChunk(cx: number, cz: number, maze: MazeData): THREE.Group | null {
     const x0 = cx * CHUNK, z0 = cz * CHUNK
     if (x0 >= maze.w || z0 >= maze.h || x0 + CHUNK <= 0 || z0 + CHUNK <= 0) return null
-    const layer = this.activeLayer
     const wh = WALL_HEIGHT
     const wallPos: number[] = []
-    const echoPos: number[][] = this.activeEchoes.map(() => [])
     for (let z = Math.max(0, z0); z < Math.min(maze.h, z0 + CHUNK); z++) {
       for (let x = Math.max(0, x0); x < Math.min(maze.w, x0 + CHUNK); x++) {
         const idx = z * maze.w + x
-        if (maze.grid[idx] === 1) {
-          wallPos.push(x, z)
-          continue
-        }
-        if (layer.field && this.activeEchoes.length) {
-          for (let e = 0; e < this.activeEchoes.length; e++) {
-            const s = this.activeEchoes[e]
-            if (overlapWallAt(layer.field, s, x, z)) echoPos[e].push(x, z)
-          }
-        }
+        if (maze.grid[idx] === 1) wallPos.push(x, z)
       }
     }
-    if (wallPos.length === 0 && echoPos.every((e) => e.length === 0)) return null
+    if (wallPos.length === 0) return null
     const group = new THREE.Group()
-    if (wallPos.length > 0) {
-      const count = wallPos.length / 2
-      const mesh = new THREE.InstancedMesh(this.unitBox, this.wallMat, count)
-      mesh.frustumCulled = false
-      const d = this.dummy
-      for (let i = 0; i < count; i++) {
-        const x = wallPos[i * 2], z = wallPos[i * 2 + 1]
-        d.position.set(x + 0.5, wh / 2, z + 0.5)
-        d.rotation.set(0, 0, 0)
-        d.scale.set(1, wh, 1)
-        d.updateMatrix()
-        mesh.setMatrixAt(i, d.matrix)
-      }
-      mesh.instanceMatrix.needsUpdate = true
-      group.add(mesh)
+    const count = wallPos.length / 2
+    const mesh = new THREE.InstancedMesh(this.unitBox, this.wallMat, count)
+    mesh.frustumCulled = false
+    const d = this.dummy
+    for (let i = 0; i < count; i++) {
+      const x = wallPos[i * 2], z = wallPos[i * 2 + 1]
+      d.position.set(x + 0.5, wh / 2, z + 0.5)
+      d.rotation.set(0, 0, 0)
+      d.scale.set(1, wh, 1)
+      d.updateMatrix()
+      mesh.setMatrixAt(i, d.matrix)
     }
-    for (let e = 0; e < this.activeEchoes.length; e++) {
-      const arr = echoPos[e]
-      if (arr.length === 0) continue
-      const count = arr.length / 2
-      const strandIdx = this.activeEchoes[e]
-      const mat = this.echoMaterials[strandIdx] ?? this.echoMaterials[0]
-      const mesh = new THREE.InstancedMesh(this.unitBox, mat, count)
-      mesh.frustumCulled = false
-      mesh.renderOrder = 2
-      const d = this.dummy
-      // 回声迷宫同样是正方体墙，只是向内收了一圈
-      const eh = 0.84
-      for (let i = 0; i < count; i++) {
-        const x = arr[i * 2], z = arr[i * 2 + 1]
-        d.position.set(x + 0.5, eh / 2, z + 0.5)
-        d.rotation.set(0, 0, 0)
-        d.scale.set(0.84, eh, 0.84)
-        d.updateMatrix()
-        mesh.setMatrixAt(i, d.matrix)
-      }
-      mesh.instanceMatrix.needsUpdate = true
-      group.add(mesh)
-    }
+    mesh.instanceMatrix.needsUpdate = true
+    group.add(mesh)
     return group
   }
 
@@ -1516,7 +2608,7 @@ export class MazeEngine {
   }
 
   private revealAround(layer: StageLayer, cx: number, cz: number, radius: number) {
-    const maze = this.getMaze(layer.index, this.dominant)
+    const maze = this.getMaze(layer.index, 0)
     const r = Math.ceil(radius)
     const rr = radius * radius
     for (let dz = -r; dz <= r; dz++) {
@@ -1779,7 +2871,7 @@ export class MazeEngine {
 
   private onEffectExpired(id: string) {
     if (id === 'phase' && this.px >= 0) {
-      if (this.getMaze(this.currentLayer, this.dominant).grid[Math.floor(this.pz) * this.maze.w + Math.floor(this.px)] === 1) {
+      if (this.maze.grid[Math.floor(this.pz) * this.maze.w + Math.floor(this.px)] === 1) {
         this.snapPlayerToOpen()
         this.afterTeleportFx()
       }
@@ -1857,7 +2949,7 @@ export class MazeEngine {
     else if (code === 'KeyQ') this.callbacks.onAction('mark')
     else if (code === 'KeyX') this.eraseWaypoint()
     else if (code === 'KeyT') this.callbacks.onAction('waypointTeleport')
-    else if (code === 'KeyR') this.cycleResonate()
+    else if (code === 'KeyR') this.activeSwitch()
   }
 
   private onKeyUp = (e: KeyboardEvent) => {
@@ -2210,6 +3302,7 @@ export class MazeEngine {
     if (this.hasEffect('slow1')) speedMul *= 0.72
     const speed = BASE_SPEED * sprintFactor * speedMul
 
+    let moveDx = 0, moveDz = 0
     if (inputLen > 0.01) {
       let dx = 0, dz = 0, dy = 0
       if (this.features.sixDof) {
@@ -2228,10 +3321,14 @@ export class MazeEngine {
       dx = (dx / l) * speed * dt
       dy = (dy / l) * speed * dt
       dz = (dz / l) * speed * dt
+      moveDx = dx; moveDz = dz
       this.movePlayer(dx, dz, dy, dt, sprinting)
     } else {
       this.stepDistance = 0
     }
+    // 用户操作下发所有世界：其他存活世界以相同位移输入做真实碰撞模拟
+    if (this.features.overlap) this.stepInactiveWorlds(dt, moveDx, moveDz)
+    this.updateAutoBlink(dt)
 
     // 物品效果计时
     this.updateEffects(dt)
@@ -2258,23 +3355,34 @@ export class MazeEngine {
     const maze = this.maze
     const phase = this.hasEffect('phase')
     const ox = this.px, oy = this.py, oz = this.pz
+    const boundary = this.cfg.mazeBoundaryAirwall
+    const clampPos = () => {
+      if (boundary) {
+        this.px = clamp(this.px, PLAYER_RADIUS, maze.w - PLAYER_RADIUS)
+        this.pz = clamp(this.pz, PLAYER_RADIUS, maze.h - PLAYER_RADIUS)
+      } else {
+        // 未开启迷宫界域外空气墙：允许走出迷宫界域，绕到出口
+        this.px = clamp(this.px, -4, maze.w + 4)
+        this.pz = clamp(this.pz, -4, maze.h + 4)
+      }
+    }
     if (this.features.sixDof) {
       // 六自由度：高于墙顶时可自由飞越迷宫；贴地时与普通模式一样做圆 vs 墙体推出
       const nextY = clamp(this.py + dy, SIXDOF_MIN_Y, Math.max(SIXDOF_MIN_Y, this.cfg.sixdofWallHeight))
       const aboveWalls = nextY > WALL_HEIGHT + 0.12
+      const inBounds = Math.floor(this.px) >= 0 && Math.floor(this.pz) >= 0 && Math.floor(this.px) < maze.w && Math.floor(this.pz) < maze.h
       if (aboveWalls || phase) {
         this.px += dx
         this.pz += dz
       } else {
-        const [rx, rz] = resolveCircle(maze, this.px + dx, this.pz + dz, PLAYER_RADIUS)
+        const [rx, rz] = resolveCircle(maze, this.px + dx, this.pz + dz, PLAYER_RADIUS, boundary)
         this.px = rx
         this.pz = rz
       }
-      this.px = clamp(this.px, PLAYER_RADIUS, maze.w - PLAYER_RADIUS)
-      this.pz = clamp(this.pz, PLAYER_RADIUS, maze.h - PLAYER_RADIUS)
+      clampPos()
       const cellX = clamp(Math.floor(this.px), 0, maze.w - 1)
       const cellZ = clamp(Math.floor(this.pz), 0, maze.h - 1)
-      const overWall = maze.grid[cellZ * maze.w + cellX] === 1
+      const overWall = inBounds && maze.grid[cellZ * maze.w + cellX] === 1
       // 降落到墙格上方时停在墙顶，不会穿进正方体里
       this.py = overWall ? Math.max(nextY, WALL_HEIGHT + 0.16) : nextY
     } else {
@@ -2282,12 +3390,11 @@ export class MazeEngine {
         this.px += dx
         this.pz += dz
       } else {
-        const [rx, rz] = resolveCircle(maze, this.px + dx, this.pz + dz, PLAYER_RADIUS)
+        const [rx, rz] = resolveCircle(maze, this.px + dx, this.pz + dz, PLAYER_RADIUS, boundary)
         this.px = rx
         this.pz = rz
       }
-      this.px = clamp(this.px, PLAYER_RADIUS, maze.w - PLAYER_RADIUS)
-      this.pz = clamp(this.pz, PLAYER_RADIUS, maze.h - PLAYER_RADIUS)
+      clampPos()
       this.py = EYE_HEIGHT
     }
     const moved = Math.hypot(this.px - ox, this.pz - oz, this.features.sixDof ? this.py - oy : 0)
@@ -2302,10 +3409,12 @@ export class MazeEngine {
       this.stepDistance = this.stepDistance % 1000
       // 进入新格
       const cx = Math.floor(this.px), cz = Math.floor(this.pz)
-      const cellIdx = cz * maze.w + cx
-      if (cellIdx !== this.lastCellIdx) {
-        this.lastCellIdx = cellIdx
-        this.onEnterCell(cx, cz, cellIdx)
+      if (cx >= 0 && cz >= 0 && cx < maze.w && cz < maze.h) {
+        const cellIdx = cz * maze.w + cx
+        if (cellIdx !== this.lastCellIdx) {
+          this.lastCellIdx = cellIdx
+          this.onEnterCell(cx, cz, cellIdx)
+        }
       }
     }
     if (this.stepDistance === 0) this.stepDistance = 0
@@ -2406,7 +3515,7 @@ export class MazeEngine {
     it.ring.visible = false
     if (!byMe) return
     this.emit({ type: 'net', payload: { type: 'item', id: it.id } })
-    this.applyItem(it.itemId)
+    this.applyItem(it.spec.effect, it.spec)
   }
 
   /** 远端玩家已拾取某实体：仅移除表现 */
@@ -2423,10 +3532,13 @@ export class MazeEngine {
     }
   }
 
-  private applyItem(itemId: ItemId) {
-    const def = ITEM_DEFS[itemId]
-    this.emit({ type: 'toast', message: `${def.name} · ${def.description}`, tone: def.kind === 'debuff' ? 'warning' : def.kind === 'treasure' ? 'success' : 'default' })
-    switch (itemId) {
+  private applyItem(effect: ItemId, spec?: ItemSpec) {
+    const def = ITEM_DEFS[effect]
+    const name = spec?.name ?? def.name
+    const desc = spec?.description ?? def.description
+    const dur = spec?.duration ?? def.duration
+    this.emit({ type: 'toast', message: `${name} · ${desc}`, tone: def.kind === 'debuff' ? 'warning' : def.kind === 'treasure' ? 'success' : 'default' })
+    switch (effect) {
       case 'treasure':
         this.stats.treasure += 1
         break
@@ -2462,7 +3574,7 @@ export class MazeEngine {
       case 'echo':
         if (this.features.overlap) {
           this.stats.miscPickups += 1
-          this.sanity = clamp(this.sanity + 15, 0, 100)
+          this.sanity = clamp(this.sanity + 15, 0, OVERLAP_SANITY_MAX)
         } else {
           this.stats.miscPickups += 1
           this.extraLines.push({ label: '回响（宝物）', detail: '非重合世界中的回响', points: 80, kind: 'bonus' })
@@ -2471,128 +3583,20 @@ export class MazeEngine {
       case 'eagle':
         this.stats.miscPickups += 1
         this.revealAround(this.activeLayer, Math.floor(this.px), Math.floor(this.pz), 13)
-        this.addEffect('eagle', def.duration ?? 6)
+        this.addEffect('eagle', dur ?? 6)
         break
       case 'phase':
         this.stats.miscPickups += 1
-        this.addEffect('phase', def.duration ?? 4)
+        this.addEffect('phase', dur ?? 4)
         break
       default:
-        if (def.duration) {
+        if (dur) {
           this.stats.miscPickups += 1
-          this.addEffect(itemId, def.duration)
+          this.addEffect(effect, dur)
         }
     }
-    this.updateActiveEchoes(false)
+    this.updateWorldRed()
     this.pushSnapshot(true)
-  }
-
-  /* ------------------------------------------------------------------ */
-  /*  overlap sanity & phases                                            */
-  /* ------------------------------------------------------------------ */
-
-  private updateOverlap(dt: number) {
-    if (!this.features.overlap) return
-    this.resonateCooldown = Math.max(0, this.resonateCooldown - dt)
-    this.updateActiveEchoes(false)
-    if (!this.timerStarted) return
-    const fear = this.cfg.overlapFear
-    // 自然流失
-    let decay = 0.35 + fear * 0.26
-    this.sinceNewCell += dt
-    if (this.sinceNewCell > 5) decay += 0.3 * fear
-    this.sanity = clamp(this.sanity - decay * dt, 0, 100)
-
-    // 低理智相位漂移
-    if (this.sanity < 58) {
-      this.driftCooldown -= dt
-      if (this.driftCooldown <= 0) {
-        const k = this.overlayStrands
-        const weights = this.affinity.map((a, i) => (i === this.dominant ? a * 0.45 : a + 0.12))
-        const total = weights.reduce((s, v) => s + v, 0)
-        let r = Math.random() * total
-        let pick = this.dominant
-        for (let i = 0; i < k; i++) {
-          r -= weights[i]
-          if (r <= 0) { pick = i; break }
-        }
-        const interval = lerp(0.95, 4.4, this.sanity / 58) / (1 + (fear - 1) * 0.08)
-        this.driftCooldown = interval
-        if (pick !== this.dominant) {
-          this.shiftDominant(pick)
-          this.toast(`理智动摇 · 相位漂移至「相位 ${'ABCDE'[pick]}」`, 'warning')
-        }
-      }
-    } else {
-      this.driftCooldown = Math.min(this.driftCooldown, 0.6)
-    }
-  }
-
-  private shiftDominant(idx: number) {
-    if (!this.features.overlap) return
-    if (idx === this.dominant) return
-    this.dominant = idx
-    const oldMaze = this.maze
-    const nextMaze = this.maze
-    // 材质当前相位缓存
-    const pcx = Math.floor(this.px), pcz = Math.floor(this.pz)
-    if (pcx < 0 || pcz < 0 || pcx >= nextMaze.w || pcz >= nextMaze.h || nextMaze.grid[pcz * nextMaze.w + pcx] === 1) {
-      // 被新相位的墙吞没：推向最近通道
-      const open = nearestOpenCell(nextMaze, clamp(pcx, 0, nextMaze.w - 1), clamp(pcz, 0, nextMaze.h - 1), 40) ?? oldMaze.start
-      this.px = open[0] + 0.5
-      this.pz = open[1] + 0.5
-      this.lastCellForProgress = -1
-    }
-    // 幽灵也一起被新相位挤到通道中
-    for (const g of this.chasers) this.snapGhostToMaze(g)
-    for (const g of this.pacGhosts) this.snapGhostToMaze(g)
-    this.updateActiveEchoes(true)
-    this.refreshWaypointMeshes()
-    this.syncChunks(true)
-    this.emit({ type: 'glitch' })
-    this.updateProgress(true)
-    this.pushSnapshot(true)
-  }
-
-  private snapGhostToMaze(g: Chaser | PacGhost) {
-    const maze = this.maze
-    const cx = clamp(Math.floor(g.x), 0, maze.w - 1)
-    const cz = clamp(Math.floor(g.z), 0, maze.h - 1)
-    if (maze.grid[cz * maze.w + cx] === 1) {
-      const open = nearestOpenCell(maze, cx, cz, 20)
-      if (open) {
-        g.x = open[0] + 0.5; g.z = open[1] + 0.5
-        g.cx = open[0]; g.cz = open[1]; g.nx = open[0]; g.nz = open[1]
-        g.pcx = open[0]; g.pcz = open[1]
-        g.prog = 1; g.prevCx = open[0]; g.prevCz = open[1]
-      }
-    }
-  }
-
-  resonateTo(idx: number): boolean {
-    if (!this.features.overlap) return false
-    if (idx < 0 || idx >= this.overlayStrands) return false
-    if (this.resonateCooldown > 0) {
-      this.toast('相位还未平复，稍等片刻', 'default')
-      return false
-    }
-    this.resonateCooldown = 1.4
-    this.affinity[idx] = (this.affinity[idx] ?? 0.3) + (idx === this.dominant ? 0.22 : 0.55)
-    if (idx === this.dominant) {
-      this.toast(`更深的共鸣 · 相位 ${'ABCDE'[idx]} 更稳定了`, 'default')
-      return true
-    }
-    this.stats.resonances += 1
-    this.shiftDominant(idx)
-    this.toast(`与「相位 ${'ABCDE'[idx]}」共鸣 · 世界随之改写`, 'success')
-    this.pushSnapshot(true)
-    return true
-  }
-
-  cycleResonate() {
-    if (!this.features.overlap) return
-    const next = (this.dominant + 1) % this.overlayStrands
-    this.resonateTo(next)
   }
 
   /* ------------------------------------------------------------------ */
@@ -2816,7 +3820,14 @@ export class MazeEngine {
       g.prog = 1
       const curIdx = g.cz * w + g.cx
       if (curIdx < 0 || curIdx >= w * h || maze.grid[curIdx] === 1) {
-        this.snapGhostToMaze(g)
+        // 幽灵落到墙体（例如假真幻影改写了地形）：挤回最近通道
+        const ccx = clamp(g.cx, 0, w - 1), ccz = clamp(g.cz, 0, h - 1)
+        const open = nearestOpenCell(maze, ccx, ccz, 24)
+        if (open) {
+          g.cx = open[0]; g.cz = open[1]; g.nx = open[0]; g.nz = open[1]
+          g.pcx = open[0]; g.pcz = open[1]; g.prog = 1; g.prevCx = open[0]; g.prevCz = open[1]
+          g.x = open[0] + 0.5; g.z = open[1] + 0.5
+        }
       }
       const cx = clamp(g.cx, 0, w - 1), cz = clamp(g.cz, 0, h - 1)
       const curD = bfs ? bfs[cz * w + cx] : -1
@@ -2933,6 +3944,11 @@ export class MazeEngine {
 
   interact() {
     if (this.paused || this.modalPaused || this.finished) return
+    if (this.features.overlap) {
+      for (const w of this.overlapWorlds) {
+        if (w.alive && w.index !== this.activeWorld) interactInactiveWorld(w)
+      }
+    }
     const ladder = this.getNearLadder()
     if (ladder) {
       this.climbLadder(ladder)
@@ -2958,7 +3974,6 @@ export class MazeEngine {
     this.applyLayerPalette()
     this.syncPortal()
     this.spawnActorsForLayer(true)
-    this.updateActiveEchoes(true)
     this.refreshWaypointMeshes()
     const cellIdx = l.tz * targetMaze.w + l.tx
     this.activeLayer.explored[cellIdx] = 1
@@ -3023,8 +4038,8 @@ export class MazeEngine {
     }
     const count = this.layers.length
     this.progress = clamp((this.currentLayer + this.layerProgress) / count, 0, 1)
-    // 终点检测
-    if (!this.finished && this.currentLayer === this.layers.length - 1) {
+    // 终点检测（主动随机落点 / 载入世界时可临时抑制，避免落点贴着出口直接判胜）
+    if (!this.finished && !this.suppressExitCheck && this.currentLayer === this.layers.length - 1) {
       const ex = this.getMaze(this.currentLayer, 0).exit
       const dx = Math.abs(this.px - (ex[0] + 0.5))
       const dz = Math.abs(this.pz - (ex[1] + 0.5))
@@ -3157,6 +4172,14 @@ export class MazeEngine {
       colorHex = mixHex(colorHex, '#05060a', 0.7)
       darkness = Math.max(darkness, 0.42)
     }
+    // 理智降低 / 被动切换：世界染红，能见度与阴影加重（与雾配置叠加互不改写）
+    const redAmt = clamp(this.worldRed, 0, 0.95)
+    if (redAmt > 0.001) {
+      colorHex = mixHex(colorHex, '#3a0508', redAmt * 0.78)
+      far *= 1 - redAmt * 0.42
+      near *= 1 - redAmt * 0.28
+      darkness = Math.max(darkness, redAmt * 0.34)
+    }
     this.fogState = { phase, strength: fogSeverity(cfg), darkness, near, far }
     const fog = this.scene.fog as THREE.Fog
     fog.near = near; fog.far = far
@@ -3210,6 +4233,36 @@ export class MazeEngine {
     } else {
       this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
     }
+    // 视角摇晃（移动时的轻微侧倾/前后起伏；参考样例风格）
+    if (!this.features.sixDof && this.cfg.viewBob > 0) {
+      const amp = this.cfg.viewBob / 100
+      const moving = this.bobOffset !== 0
+      if (moving) {
+        const sway = Math.sin(this.bobPhase) * 0.015 * amp
+        const roll = Math.sin(this.bobPhase * 0.5) * 0.012 * amp
+        this.camera.position.x += Math.cos(this.yaw) * sway
+        this.camera.position.z += -Math.sin(this.yaw) * sway
+        this.camera.rotation.z = roll
+      }
+    }
+    // 被动切换世界：视角晃动越来越大（即使不走动、即使未开视角摇晃）
+    if (this.transition?.mode === 'passive' && this.transition.phase === 'shake') {
+      const k = clamp(this.transition.t / Math.max(0.01, this.transition.duration), 0, 1)
+      const amp = k * k
+      const t = this.visualTime
+      this.camera.position.x += Math.sin(t * 41) * 0.07 * amp
+      this.camera.position.y += Math.sin(t * 53) * 0.05 * amp
+      this.camera.position.z += Math.cos(t * 37) * 0.07 * amp
+      if (this.features.sixDof) {
+        this.camera.rotateZ(Math.sin(t * 21) * 0.13 * amp)
+        this.camera.rotateX(Math.sin(t * 27) * 0.08 * amp)
+        this.camera.rotateY(Math.cos(t * 23) * 0.08 * amp)
+      } else {
+        this.camera.rotation.z += Math.sin(t * 21) * 0.13 * amp
+        this.camera.rotation.x += Math.sin(t * 27) * 0.08 * amp
+        this.camera.rotation.y += Math.cos(t * 23) * 0.08 * amp
+      }
+    }
     this.camera.fov = lerp(this.camera.fov, this.cfg.fov, Math.min(1, dt * 6))
     this.camera.updateProjectionMatrix()
 
@@ -3220,16 +4273,6 @@ export class MazeEngine {
 
     // 区块
     this.syncChunks(false)
-
-    // 回声材质透明度
-    if (this.features.overlap) {
-      const vis = this.silhouetteVisibility()
-      for (let i = 0; i < this.echoMaterials.length; i++) {
-        const mat = this.echoMaterials[i]
-        const active = this.activeEchoes.includes(i)
-        mat.opacity = active ? vis * (0.7 + 0.3 * Math.min(1, this.affinity[i] ?? 0.3)) : 0
-      }
-    }
 
     // 实体动画
     const layer = this.activeLayer
@@ -3534,7 +4577,9 @@ export class MazeEngine {
       px: this.px, py: this.py, pz: this.pz, yaw: this.yaw, layer: this.currentLayer, stage: this.stageIndex,
       paused: this.paused, modalPaused: this.modalPaused, timerStarted: this.timerStarted, started: this.started,
       maze: { w: this.maze.w, h: this.maze.h, start: this.maze.start, exit: this.maze.exit, grid: this.maze.grid, dist: this.maze.dist },
-      marks: this.marks, sanity: this.sanity, dominant: this.dominant, elapsedMs: this.elapsedMs,
+      marks: this.marks, sanity: this.sanity, activeWorld: this.activeWorld, elapsedMs: this.elapsedMs,
+      overlapWorlds: this.overlapWorlds.map((w) => ({ index: w.index, name: w.spec.name, alive: w.alive, outcome: w.outcome, px: w.px, pz: w.pz, layerIdx: w.layerIdx, stageIndex: w.stageIndex })),
+      phantoms: this.phantoms.length, worldRed: this.worldRed, transition: this.transition ? { mode: this.transition.mode, phase: this.transition.phase, t: this.transition.t, target: this.transition.target } : null,
       effects: [...this.effects.keys()], chasers: this.chasers.length, pac: this.pacGhosts.length,
       finished: this.finished, layersCount: this.layers.length, teleports: this.stats.teleports, pickaxes: this.pickaxeCharges, armor: this.armorCount, livesLeft: this.stats.livesLeft, remotes: this.remotePlayers.size,
       beans: this.layers.reduce((n, l) => n + l.beans.length, 0),
@@ -3583,8 +4628,9 @@ export class MazeEngine {
     if (action === 'fail') { this.finishRun(false, '调试失败'); return }
     if (action === 'prevStage') { this.returnToPreviousStage(); return }
     if (action === 'item') { this.applyItem(arg as ItemId); return }
-    if (action === 'phase') { this.resonateTo(arg as number); return }
-    if (action === 'setSanity') { this.sanity = arg as number; this.updateActiveEchoes(true); this.syncChunks(true); return }
+    if (action === 'switchWorld') { if (typeof arg === 'number') this.performActiveSwitch(arg); else this.randomSwitchWorld(); return }
+    if (action === 'blink') { this.triggerBlink(); return }
+    if (action === 'setSanity') { this.sanity = clamp(Number(arg) || 0, 0, OVERLAP_SANITY_MAX); this.updateWorldRed(); this.pushSnapshot(true); return }
     if (action === 'applyEffect') { this.addEffect(arg as string, 999); return }
     if (action === 'nextLayer') {
       const l = this.debugUpLadder()
@@ -3682,7 +4728,7 @@ export class MazeEngine {
     const entities: MapEntity[] = []
     // 小地图实体逐类独立开关（不再有一个总开关）
     if (cfg.minimapShowItems) {
-      for (const it of layer.items) if (!it.taken) entities.push({ type: 'item', x: it.x, z: it.z, color: ITEM_DEFS[it.itemId].color, symbol: ITEM_DEFS[it.itemId].symbol })
+      for (const it of layer.items) if (!it.taken) entities.push({ type: 'item', x: it.x, z: it.z, color: it.spec.color, symbol: it.spec.symbol })
     }
     if (cfg.minimapShowBeans) {
       for (const b of layer.beans) if (!b.eaten) entities.push({ type: 'bean', x: b.x, z: b.z, color: '#ffd166' })
@@ -3701,6 +4747,18 @@ export class MazeEngine {
     if (cfg.minimapShowPlayers) {
       for (const rp of this.remotePlayers.values()) {
         if (rp.layer === this.currentLayer && (rp.stage ?? 0) === this.stageIndex) entities.push({ type: 'player', x: rp.x, z: rp.z, color: '#6ee7ff' })
+      }
+    }
+    // 幻影：仅在玩家视角能看到幻影时才可能出现在小地图上；显示的是幻影「对应的原内容」标识
+    if (this.features.overlap && this.phantoms.length) {
+      for (const p of this.phantoms) {
+        if (!p.inView || p.detected) continue
+        if (p.kind === 'bean' && cfg.minimapShowBeans) entities.push({ type: 'bean', x: p.x, z: p.z, color: '#ffd166' })
+        else if (p.kind === 'item' && cfg.minimapShowItems) entities.push({ type: 'item', x: p.x, z: p.z, color: p.item?.color ?? '#facc15', symbol: p.item?.symbol })
+        else if (p.kind === 'pac' && cfg.minimapShowGhosts) entities.push({ type: 'ghost', x: p.x, z: p.z, color: '#ff6b6b' })
+        else if ((p.kind === 'chaser' || p.mutated) && cfg.minimapShowChasers) entities.push({ type: 'chaser', x: p.x, z: p.z, color: '#ff453a' })
+        else if (p.kind === 'ladder' && cfg.minimapShowLadders) entities.push({ type: 'ladder', x: p.x, z: p.z, color: '#79e2d0' })
+        else if (p.kind === 'player' && cfg.minimapShowPlayers) entities.push({ type: 'player', x: p.x, z: p.z, color: '#6ee7ff' })
       }
     }
     let dirX = -Math.sin(this.yaw), dirZ = -Math.cos(this.yaw)
@@ -3755,9 +4813,7 @@ export class MazeEngine {
       graceRemaining: Math.max(0, this.chaserGrace),
       anyChaser: this.features.chasers,
       anyPac: this.features.pacGhosts,
-      overlap: this.features.overlap
-        ? { sanity: this.sanity, dominant: this.dominant, active: 1 + this.activeEchoes.length, total: this.overlayStrands, affinity: [...this.affinity], echoCount: this.activeEchoes.length, sinceNew: this.sinceNewCell }
-        : null,
+      overlap: this.features.overlap ? this.computeOverlapView() : null,
       fog: { ...this.fogState },
       map: this.buildMapSnapshot(),
       remoteCount: this.remotePlayers.size,
